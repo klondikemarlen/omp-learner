@@ -78,6 +78,8 @@ function createFixture() {
   maxNotesPerUpdate: 1
 autolearn:
   enabled: false
+memory:
+  backend: "off"
 github:
   enabled: false
 browser:

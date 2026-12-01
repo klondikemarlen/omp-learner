@@ -10,7 +10,9 @@ Human-facing post-completion coaching belongs to the separate [`omp-trainer`](ht
 
 ## Signal Eligibility and Outcomes
 
-The advisor starts with `learner_current_source`, a read-only view of the latest non-synthetic user-authored message, last delivered Learner note, and bounded recent prompts/reports in the native primary-session branch. Native advisor startup/resume may seed old user blocks before newer updates arrive; those blocks are not an authoritative current-source cursor. The source view uses the existing session manager, adds no store or receipt ledger, and remains separate from the pure formatter. A later-delivered report does not necessarily handle the latest source. The advisor compares practical intent and source IDs with the reports, preserving genuinely new related learning or materially new coverage evidence without reopening handled patterns over changed wording. Earlier standing verification intent remains context for fresh corrections. General facts, addresses, schemas, terminology, and operational notes stay with their owning project. One-off requests, verifier results, one-off wording, and uncertainty do not justify capture.
+For a named Learner review, `learner_current_source` resolves the originating prompt on the active primary branch. It correlates a plugin-issued marker in the primary session with the review in OMP's native Learner journal. Neither timestamps nor matching user text can distinguish two identical prompts. If the journal cannot establish a unique origin, the advisor gets no eligible source; it cannot substitute the branch tip or a user block from seeded history. OMP owns review scheduling: this is an attribution mechanism, not a durable queue.
+
+The advisor compares practical intent and source IDs with delivered reports. A late report does not necessarily handle a new correction. Earlier standing verification intent remains context for fresh corrections. General project facts, one-off requests, verifier results, and uncertainty are not new learning signals.
 
 ### Decision Status Before Capture
 
@@ -28,13 +30,13 @@ The source snapshot has these fields:
 
 | Field | Meaning |
 | --- | --- |
-| `source` | Latest real user `{ id, text }`, with full text; `null` when unavailable in the branch. |
+| `source` | The real user `{ id, text }` for this review, with full text; `null` if the review cannot be attributed. |
 | `lastReport` | Full latest delivered Learner note, or `null`. |
 | `recentPrompts` | Newest-first real user `{ id, text, truncated }` entries, including the latest source; at most 12. |
 | `recentReports` | Newest-first delivered Learner `{ id, text, truncated }` entries; at most 8. |
 | `historyTruncated` | True when a history text exceeds 2,000 characters or qualifying entries exceed either count limit. |
 
-Synthetic and non-user-attributed messages never count as prompts; reports from other advisors never count as Learner reports. History preview construction avoids joining arbitrarily large historical text arrays. Full latest source/report fields remain unchanged. The window covers only the active branch, not separate sessions or omitted branches. Explicit current user reports of cross-session recurrence qualify as user-reported evidence, not observed history. Learner does not expand the window through session-file scans, archives, or memory.
+Synthetic and non-user-attributed messages never count as prompts; reports from other advisors never count as Learner reports. History previews avoid joining arbitrarily large historical text arrays. Prompt history ends at the reviewed prompt, not a newer unrelated one. The advisor journal is used to identify the review, not to expand the learning window. Cross-session recurrence requires an explicit user report.
 
 Inspect the configured owner's skills/workflows within the ordinary coverage budget. For a correction or recurring task fully covered by existing guidance, stop silently: no coverage record, formatter call, delivered match/shortcut note, duplicate guidance ticket, or memory action. Explicit human corrections follow the same silence rule. The read-only match only suppresses an unnecessary proposal; a separately authorized genuinely missing verification integration remains eligible. Command omission, user unfamiliarity, or an agent's failure to select an existing workflow is not by itself a maintained-guidance defect. Selection/execution belong to the primary/default advisor; Verifier evaluates supplied contracts.
 

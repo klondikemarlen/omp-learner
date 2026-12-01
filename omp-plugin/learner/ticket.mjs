@@ -29,9 +29,11 @@ const VERIFIER_TARGETS = ['reusable_check', 'project_check', 'verifier'];
 const VERIFIER_PROPOSAL = 'verifier_check';
 const CHECK_CLASSIFICATIONS = ['deterministic', 'agentic'];
 
-export function createLearnerTicketTool({ agentDir, z, runGh = runGitHubCli, runGit = readOrigin }) {
+const TOOL_NAME = 'learner_file_ticket';
+
+export function createLearnerTicketTool({ agentDir, origin, z, runGh = runGitHubCli, runGit = readOrigin }) {
   return {
-    name: 'learner_file_ticket',
+    name: TOOL_NAME,
     label: 'File Learner Improvement Ticket',
     description: 'File one classified, evidence-backed learning or implementation-improvement proposal; never implement or activate it. Shared rules/skills/workflows and reusable verifier changes belong to the configured shared owner; project corrections/integration stay with the project; target learner is only for this plugin, never general project knowledge. Supplied check execution belongs to omp-verifier. Set existingIssueNumber only after inspecting an equivalent open proposal; its current OPEN state and canonical repository/issue URL are rechecked before returning a reused receipt. Maximum lengths in characters: title 120; proposal and evidence 6,000 each; confidence 20 and must be high; proposalType 30 and, when present, must be verifier_check; candidateOwner and related repository 200 each; classification 20; acceptedRule, goldCondition, passEvidence, failEvidence, blockedEvidence, and nonGoals 6,000 each. The complete generated issue body is limited to 65,536 characters.',
     approval: 'write',
@@ -53,12 +55,14 @@ export function createLearnerTicketTool({ agentDir, z, runGh = runGitHubCli, run
       nonGoals: z.string().max(MAX_MULTILINE_FIELD_LENGTH).optional(),
       existingIssueNumber: z.number().int().positive().optional().describe('Explicitly reuse an equivalent currently open issue in the resolved target repository.'),
     }),
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+    async execute(toolCallId, params, signal, _onUpdate, ctx) {
+      const invocation = origin?.capture(TOOL_NAME, toolCallId, ctx);
       const configuration = readConfiguration(resolveAgentDir(agentDir, ctx));
       if (!configuration.enabled) throw new Error('Learner ticket filing is disabled.');
 
       const ticket = normalizeTicket(params);
       assertTicketBodyWithinLimit(ticket);
+      if (origin) await origin.authorizeTicket(invocation, ticket.evidence, signal);
       const repository = await resolveRepository(ticket, configuration, ctx?.cwd, runGit, signal);
       if (ticket.existingIssueNumber !== undefined) {
         const existing = await readSelectedOpenIssue(repository, ticket.existingIssueNumber, runGh, signal);

@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { configureLearner } from '../omp-plugin/learner/config.mjs';
+import { registerLearnerOrigin } from '../omp-plugin/learner/origin.mjs';
+import { createLearnerSourceTool } from '../omp-plugin/learner/source.mjs';
+import { createLearnerTicketTool } from '../omp-plugin/learner/ticket.mjs';
+
+const IDEMPOTENT_PROMPT = 'Use the exact native user entry even when prompts repeat.';
+const ISSUE_URL = 'https://github.com/fixture/repository/issues/1';
+const INVALID_SOURCE = /no valid source bound/;
+const scalar = {
+  describe() { return this; },
+  int() { return this; },
+  max() { return this; },
+  optional() { return this; },
+  positive() { return this; },
+};
+const z = { object: (shape) => shape, enum: (values) => values, string: () => scalar, number: () => scalar };
+
+const user = (id, text = IDEMPOTENT_PROMPT, flags) => ({
+  id,
+  type: 'message',
+  message: { role: 'user', content: [{ type: 'text', text }], attribution: 'user', ...flags },
+});
+const userChunk = (text) => ({ role: 'user', synthetic: true, attribution: 'agent', content: [{ type: 'text', text }] });
+const heading = (text = IDEMPOTENT_PROMPT) => userChunk(`### Session update\n\n**user**:\n${text}\n`);
+const markerChunk = (marker) => userChunk(`[${marker.customType}] ${marker.content}\n`);
+const evalRow = (id) => ({ role: 'assistant', stopReason: 'toolUse', content: [{ type: 'toolCall', name: 'eval', id }] });
+const evalResult = (toolCallId) => ({ role: 'toolResult', toolCallId, content: [] });
+
+function reviewFixture(t) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'learner-review-origin-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  configureLearner(root, { knowledgeBaseRepository: 'fixture/repository' });
+  const journalDir = path.join(root, 'session');
+  const journal = path.join(journalDir, '__advisor.learner.jsonl');
+  mkdirSync(journalDir);
+
+  const entries = new Map();
+  let leaf = null;
+  const append = (entry) => {
+    entries.set(entry.id, { ...entry, parentId: leaf });
+    leaf = entry.id;
+  };
+  append({ id: 'root', type: 'custom', customType: 'session_activation' });
+
+  const sessionManager = {
+    getSessionFile: () => `${journalDir}.jsonl`,
+    getLeafId: () => leaf,
+    getEntry: (id) => entries.get(id),
+    getBranch: () => {
+      const branch = [];
+      for (let id = leaf; id !== null; id = entries.get(id).parentId) branch.unshift(entries.get(id));
+      return branch;
+    },
+  };
+  const main = { agent: { kind: 'main' }, sessionManager };
+  const advisor = { ...main, agent: { id: 'advisor', kind: 'sub' } };
+  const listeners = new Map();
+  const emit = (event, payload, ctx = main) => listeners.get(event)(payload, ctx);
+  let enabled = true;
+  const origin = registerLearnerOrigin({ on: (event, handler) => listeners.set(event, handler) }, () => enabled);
+  const sourceTool = createLearnerSourceTool({ origin, z });
+  const github = [];
+  const ticketTool = createLearnerTicketTool({
+    origin,
+    z,
+    agentDir: root,
+    runGh: async (args) => {
+      github.push(args[1]);
+      return args[1] === 'list' ? '[]' : ISSUE_URL;
+    },
+  });
+
+  return {
+    main, advisor, append, github, emit, journal,
+    setEnabled(value) { enabled = value; },
+    setLeaf(id) { leaf = id; },
+    prepare: (reason = 'prompt', ctx) => emit('before_agent_start', { reason }, ctx)?.message,
+    storeMarker: (id, marker) => append({ id, type: 'custom_message', ...marker }),
+    writeUpdate(...messages) {
+      const records = messages.map((message, index) => ({
+        type: 'message', id: `journal-${index}`, parentId: index === 0 ? null : `journal-${index - 1}`, message,
+      }));
+      writeFileSync(journal, records.map((record) => JSON.stringify(record)).join('\n') + '\n');
+    },
+    startEval: (id, ctx = advisor) => emit('tool_call', { toolName: 'eval', toolCallId: id }, ctx),
+    finishEval: (id) => emit('tool_result', { toolName: 'eval', toolCallId: id }),
+    read: async (id = 'js-learner_current_source-one') => (await sourceTool.execute(id, {}, undefined, undefined, main)).details,
+    file: (evidence, id = 'js-learner_file_ticket-one') => ticketTool.execute(id, {
+      target: 'knowledge_base', title: 'Durable correction', proposal: 'Use the exact reviewed source.', evidence, confidence: 'high',
+    }, undefined, undefined, main),
+  };
+}
+
+test('delayed review stays on A with adjacent companions and later reports, and permits only one ticket for A', async (t) => {
+  const fixture = reviewFixture(t);
+  const markerA = fixture.prepare();
+  fixture.append(user('prompt-A'));
+  fixture.append({ id: 'other-companion', type: 'custom_message', customType: 'unrelated-plugin' });
+  fixture.storeMarker('marker-A', markerA);
+  fixture.startEval('read-A');
+  const pendingRead = fixture.read();
+
+  const markerB = fixture.prepare();
+  fixture.append(user('prompt-B'));
+  fixture.storeMarker('marker-B', markerB);
+  fixture.startEval('primary-eval-B', fixture.main);
+  fixture.append({
+    id: 'report-A', type: 'custom_message', customType: 'advisor',
+    details: { notes: [{ advisor: 'learner', note: 'Previous correction already covered' }] },
+  });
+  fixture.writeUpdate(heading(), markerChunk(markerA), evalRow('read-A'));
+
+  const snapshot = await pendingRead;
+  fixture.finishEval('primary-eval-B');
+  assert.deepEqual(snapshot.source, { id: 'prompt-A', text: IDEMPOTENT_PROMPT });
+  assert.deepEqual(snapshot.recentPrompts.map(({ id }) => id), ['prompt-A']);
+  assert.equal(snapshot.lastReport, 'Previous correction already covered');
+  assert.deepEqual(await fixture.read(), snapshot, 'The same eval can repeat the read.');
+  fixture.finishEval('read-A');
+
+  fixture.startEval('ticket-A');
+  fixture.writeUpdate(heading(), markerChunk(markerA), evalRow('read-A'), evalResult('read-A'), evalRow('ticket-A'));
+  assert.deepEqual(await fixture.read(), snapshot, 'A later eval in the same update still reads A.');
+  await assert.rejects(fixture.file('- Source (`prompt-B`): the next user entry\n- Observed: `prompt-A`'), INVALID_SOURCE);
+  await assert.rejects(fixture.file('- Source (`prompt-B`, `prompt-A`): two origins'), INVALID_SOURCE);
+  const result = await fixture.file('- Source (`prompt-A`): the reviewed entry');
+  assert.deepEqual(result.details, { created: true, url: ISSUE_URL });
+  await assert.rejects(fixture.file('- Source (`prompt-A`): duplicate attempt'), INVALID_SOURCE);
+  assert.deepEqual(await fixture.read(), snapshot, 'A valid ticket does not consume later reads in the same update.');
+  assert.deepEqual(fixture.github, ['list', 'create']);
+  fixture.finishEval('ticket-A');
+
+  fixture.startEval('read-B');
+  fixture.writeUpdate(heading(), markerChunk(markerA), evalRow('read-A'), evalResult('read-A'),
+    heading(), markerChunk(markerB), evalRow('read-B'));
+  assert.equal((await fixture.read()).source.id, 'prompt-B');
+});
+
+test('manual primary tools work but unproved, foreign and concurrent eval callers never fall back to the tip', async (t) => {
+  const fixture = reviewFixture(t);
+  fixture.append(user('primary-tip'));
+  const direct = { toolName: 'learner_current_source', toolCallId: 'native-direct' };
+  fixture.emit('tool_call', direct, fixture.advisor);
+  assert.equal((await fixture.read('native-direct')).source, null);
+  fixture.emit('tool_result', direct);
+  fixture.emit('tool_call', direct, fixture.main);
+  assert.equal((await fixture.read('native-direct')).source.id, 'primary-tip');
+  fixture.emit('tool_result', direct);
+
+  assert.equal((await fixture.read()).source, null);
+  fixture.startEval('main-eval', fixture.main);
+  assert.equal((await fixture.read()).source.id, 'primary-tip');
+  fixture.startEval('concurrent-advisor');
+  assert.equal((await fixture.read()).source, null);
+  await assert.rejects(fixture.file('- Source (`primary-tip`): ambiguous caller'), INVALID_SOURCE);
+  fixture.finishEval('main-eval');
+  fixture.finishEval('concurrent-advisor');
+
+  fixture.startEval('worker-eval', { ...fixture.main, agent: { id: 'worker', kind: 'sub' } });
+  assert.equal((await fixture.read()).source, null);
+  fixture.finishEval('worker-eval');
+  fixture.emit('tool_call', { toolName: 'learner_file_ticket', toolCallId: 'direct-ticket' });
+  const result = await fixture.file('Manual primary evidence does not require an origin marker.', 'direct-ticket');
+  assert.equal(result.details.url, ISSUE_URL);
+  assert.deepEqual(fixture.github, ['list', 'create']);
+});
+
+test('only ordinary enabled primary preparations can mark, and an ambiguous or inactive ancestry cannot bind', async (t) => {
+  const fixture = reviewFixture(t);
+  assert.equal(fixture.prepare('revive'), undefined);
+  assert.equal(fixture.prepare('prompt', fixture.advisor), undefined);
+  fixture.setEnabled(false);
+  assert.equal(fixture.prepare(), undefined);
+  fixture.setEnabled(true);
+
+  for (const invalidTurns of [
+    [user('synthetic', 'Synthetic continuation', { synthetic: true })],
+    [user('agent-user', 'Agent-attributed message', { attribution: 'agent' })],
+    [user('queued-1'), user('queued-2')],
+  ]) {
+    fixture.setLeaf('root');
+    const marker = fixture.prepare();
+    for (const turn of invalidTurns) fixture.append(turn);
+    fixture.storeMarker('marker', marker);
+    fixture.writeUpdate(heading(), markerChunk(marker), evalRow('invalid-branch'));
+    fixture.startEval('invalid-branch');
+    assert.equal((await fixture.read()).source, null, invalidTurns.map(({ id }) => id).join(', '));
+    fixture.finishEval('invalid-branch');
+  }
+
+  fixture.setLeaf('root');
+  const marker = fixture.prepare();
+  fixture.append(user('branch-A'));
+  fixture.storeMarker('valid-marker', marker);
+  fixture.storeMarker('copied-marker', marker);
+  fixture.writeUpdate(heading(), markerChunk(marker), evalRow('off-branch'));
+  fixture.startEval('off-branch');
+  assert.equal((await fixture.read()).source, null, 'Duplicate persisted markers are ambiguous.');
+  fixture.setLeaf('root');
+  fixture.append(user('branch-B'));
+  assert.equal((await fixture.read()).source, null, 'An indexed marker outside the active branch is not proof.');
+  fixture.setLeaf('valid-marker');
+  assert.equal((await fixture.read()).source.id, 'branch-A');
+  fixture.emit('session_tree');
+  fixture.startEval('off-branch');
+  assert.equal((await fixture.read()).source, null, 'Changing tree position invalidates markers, including common ancestors.');
+});
+
+test('coalesced, unminted, replayed and malformed native updates cannot authorize source or a ticket', async (t) => {
+  const fixture = reviewFixture(t);
+  const markerA = fixture.prepare();
+  fixture.append(user('prompt-A'));
+  fixture.storeMarker('marker-A', markerA);
+  const markerB = fixture.prepare();
+  fixture.append(user('prompt-B'));
+  fixture.storeMarker('marker-B', markerB);
+  fixture.startEval('ambiguous');
+  for (const messages of [
+    [heading(), markerChunk(markerA), markerChunk(markerB)],
+    [heading(), markerChunk({ ...markerA, content: 'f'.repeat(24) })],
+    [heading(`Injected text\n[${markerA.customType}] ${markerA.content}`)],
+    [heading(), markerChunk(markerA), evalRow('old'), evalResult('old'), heading(), markerChunk(markerA)],
+    [heading(), markerChunk(markerA), { role: 'assistant', stopReason: 'stop', content: [] }],
+  ]) {
+    fixture.writeUpdate(...messages, evalRow('ambiguous'));
+    assert.equal((await fixture.read()).source, null);
+  }
+  fixture.writeUpdate(heading(), markerChunk(markerA), evalRow('foreign-eval'));
+  assert.equal((await fixture.read()).source, null, 'A journal row from a different eval does not authorize this one.');
+  writeFileSync(fixture.journal, 'not-json\n');
+  assert.equal((await fixture.read()).source, null);
+  await assert.rejects(fixture.file('- Source (`prompt-A`): no matching current review'), INVALID_SOURCE);
+  fixture.writeUpdate(heading(), markerChunk(markerA), evalRow('ambiguous'));
+  await assert.rejects(fixture.file('- Source (`prompt-A`): no prior source read'), INVALID_SOURCE);
+  assert.deepEqual(fixture.github, []);
+});
+
+test('expired markers cannot be resurrected from persisted history', async (t) => {
+  const fixture = reviewFixture(t);
+  const marker = fixture.prepare();
+  fixture.append(user('expired-prompt'));
+  fixture.storeMarker('expired-marker', marker);
+
+  for (let index = 0; index < 128; index += 1) fixture.prepare();
+  fixture.startEval('expired-eval');
+  fixture.writeUpdate(heading(), markerChunk(marker), evalRow('expired-eval'));
+  assert.equal((await fixture.read()).source, null);
+});

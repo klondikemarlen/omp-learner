@@ -2,6 +2,7 @@ import manifest from '../package.json' with { type: 'json' };
 import { createLearnerTicketTool } from './learner/ticket.mjs';
 import { configureLearner, disableLearner, readConfiguration, resolveAgentDir } from './learner/config.mjs';
 import { createLearnerReportTool } from './learner/report.mjs';
+import { registerLearnerOrigin } from './learner/origin.mjs';
 import { createLearnerSourceTool } from './learner/source.mjs';
 
 const COMMANDS = ['setup', 'off', 'status'];
@@ -12,9 +13,10 @@ export function registerLearnerPlugin(pi) {
   const loopGuard = createToolLoopGuard();
   const z = pi.zod?.z;
   if (z) {
-    pi.registerTool?.(createLearnerTicketTool({ agentDir: (ctx) => agentDir(pi, ctx), z }));
+    const origin = registerLearnerOrigin(pi, (ctx) => learnerEnabled(pi, ctx));
+    pi.registerTool?.(createLearnerTicketTool({ agentDir: (ctx) => agentDir(pi, ctx), origin, z }));
     pi.registerTool?.(createLearnerReportTool({ z }));
-    pi.registerTool?.(createLearnerSourceTool({ z }));
+    pi.registerTool?.(createLearnerSourceTool({ origin, z }));
   }
 
   pi.registerCommand('learner', {

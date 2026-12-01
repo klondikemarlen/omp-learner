@@ -26,7 +26,11 @@ A correction can show where a useful default stops applying. Learner compares th
 
 A preference first expressed while working in one named repository is not automatically project-specific. Reusable learning routes to the shared guidance owner; only expressly project-limited or domain/schema/implementation-dependent corrections route to the active project. Routine facts such as service addresses, schema descriptions, terminology, and operational notes are context, not automatic ticket or memory actions. They belong in the owning project's documentation or memory, never in Learner as a collection of unrelated project knowledge. Learner's own [maintainer docs](docs/README.md) describe only this plugin and its integration boundaries.
 
-Before eligibility review, `learner_current_source` reads the latest real user message and last delivered Learner report from the native primary-session branch, plus bounded recent prompts and Learner reports for recurring-intent evidence and handled-pattern suppression. This avoids mistaking historical user blocks replayed during advisor startup/resume for current feedback. Source-only inspection is not a learning report. The advisor compares current intent with the reports; a delayed report alone must not suppress genuinely new learning or materially new coverage evidence. One-off questions and requests, repeated final-yield reviews, another instance of a handled workflow, and changed report wording do not reopen handled learning. Standing verification intent remains context for fresh corrections. Unavailable required sources yield `incomplete`, not an invented coverage claim.
+When you send another prompt while Learner is still reviewing, its proposal should cite the prompt it reviewed, not the one you just sent. With Learner enabled, a short `learner-origin` marker accompanies a primary prompt in the transcript. The marker contains no prompt text and requires no action. If Learner cannot identify one real prompt for a review, it skips that review rather than filing against the newest message. This does not change when OMP schedules advisors or how long it waits for them.
+
+`learner_current_source` supplies the originating message and bounded native prompt/report history. Source inspection alone is not a learning report. A late report does not suppress genuinely new learning; a repeated review, ordinary follow-up, or reworded report does not reopen already-handled learning.
+
+Automatic attribution requires a saved OMP session with the named Learner journal (tested with OMP 19.4.0). An unsaved session, multiple prompts combined into one ambiguous review, or an unavailable journal can leave a review without a source. Learner does not file a ticket in those cases. This is not a queue that survives quitting OMP.
 
 For an ordinary correction, equivalent released guidance completes Learner's coverage responsibility silently: no coverage record, formatter call, advisor note, duplicate guidance proposal, or memory action. Generated code may still violate that rule; a repeated violation alone does not show that Learner missed the learning. [`omp-verifier` separately evaluates code adherence and reports current verification evidence](https://github.com/klondikemarlen/omp-verifier/blob/main/docs/references/verifier-concepts-reference.md#ownership-boundaries). Coverage does not prove code compliance or verification coverage, and it does not end a separately authorized verification-integration proposal review. A genuinely missing integration can still produce a ticket, without a separate covered-guidance notification. See the [needless-helper example and distinct outcomes](docs/architecture/ownership-and-signals.md#current-shared-guidance-coverage).
 
@@ -78,7 +82,7 @@ The generated Learner roster grants `read`, `grep`, `glob`, `learn`, and `eval`.
 
 Explicit user advisor overrides are preserved. An override must include `eval` to support ticket dispatch; disabled/unavailable JavaScript or a disabled ticket tool is an honest blocker for an otherwise eligible proposal. Do not bypass denial or silently change approval policies.
 
-`eval` is execution-capable and can reach enabled primary-session tools. Restricting Learner to source inspection, ticket dispatch, and pure reporting is prompt policy, not a hard sandbox. The generated guidance forbids direct implementation imports, helper definitions, package installation, file/network access, shell commands, verifier checks, and unrelated tool calls through eval. The source view is stateless and read-only; the formatter only renders supplied evidence and neither executes/retries actions nor independently proves outcomes. Native transport may still label the resulting note **Advisor**.
+`eval` is execution-capable and can reach enabled primary-session tools. Restricting Learner to source inspection, ticket dispatch, and pure reporting is prompt policy, not a hard sandbox. The generated guidance forbids direct implementation imports, helper definitions, package installation, file/network access, shell commands, verifier checks, and unrelated tool calls through eval. The formatter only renders supplied evidence and neither executes/retries actions nor independently proves outcomes. Native transport may still label the resulting note **Advisor**.
 
 ### Guidance lifecycle
 
@@ -126,6 +130,8 @@ The opt-in multi-turn native replay regression is:
 node scripts/verify-native-replay.mjs
 node scripts/verify-native-replay.mjs --rule-refinement
 ```
+
+For overlapping prompts, run `node scripts/verify-native-overlap.mjs`. With the Learner wait disabled in the disposable session, this check admits an unrelated prompt before releasing the earlier source lookup. It requires the earlier correction's exact source ID, one isolated ticket receipt for it, and silence for the later prompt. Set `QA_PACKAGE_DIR` to exercise the installed package instead of the checkout.
 
 The replay begins with deliberately stale instructions. Its silence and ticket/report assertions require the native advisor to consume the refreshed current policy, not merely register the command.
 

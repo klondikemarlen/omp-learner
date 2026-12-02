@@ -4,6 +4,7 @@ const TOOL_NAME = 'learner_current_source';
 const HISTORY_PROMPT_LIMIT = 12;
 const HISTORY_REPORT_LIMIT = 8;
 const HISTORY_TEXT_LIMIT = 2000;
+const STOCK_LEARNING_LIMIT = 8;
 
 function getMessageText(message) {
   return typeof message.content === 'string'
@@ -42,7 +43,7 @@ export function createLearnerSourceTool({ origin, z }) {
   return {
     name: TOOL_NAME,
     label: 'Read Current Learner Source',
-    description: 'Read the originating real user message for an automatic Learner review, or the latest real user message for a direct primary call, with bounded recent prompts and Learner reports. Use before interpreting seeded advisor history. No reporting, storage, or execution.',
+    description: 'Read the originating real user message, its acknowledged stock learn calls, and bounded recent prompts and Learner reports. A direct primary call reads the latest real user message. No reporting, storage, or execution.',
     approval: 'read',
     parameters: z.object({}),
     async execute(toolCallId, _params, signal, _onUpdate, ctx) {
@@ -70,6 +71,32 @@ function* reverseBranch(manager) {
   }
 }
 
+// Walk only the primary branch. Advisor calls live in their own journals.
+// Results precede calls in the reverse walk; match within one assistant batch.
+function collectStockLearnings(message, acknowledged, learnings) {
+  if (message.role === 'toolResult' && message.toolName === 'learn' && !message.isError) {
+    const confirmed = message.content.some((part) =>
+      part.type === 'text' && /^Lesson (?:stored|queued for retention)\./.test(part.text));
+    if (confirmed) acknowledged.add(message.toolCallId);
+    return;
+  }
+
+  if (message.role !== 'assistant' || !acknowledged.size) return;
+  if (Array.isArray(message.content)) {
+    for (const call of message.content) {
+      if (learnings.length === STOCK_LEARNING_LIMIT) break;
+      if (call.type !== 'toolCall' || call.name !== 'learn' || !acknowledged.delete(call.id)) continue;
+
+      const memory = call.arguments?.memory;
+      // A partial memory could describe a different lesson.
+      if (typeof memory === 'string' && memory.length <= HISTORY_TEXT_LIMIT && memory.trim()) {
+        learnings.push({ memory });
+      }
+    }
+  }
+  acknowledged.clear();
+}
+
 function snapshot(entries, sourceId) {
   let source = null;
   let lastReport = null;
@@ -79,6 +106,8 @@ function snapshot(entries, sourceId) {
   let reportsOverflow = false;
   const recentPrompts = [];
   const recentReports = [];
+  const acknowledged = new Set();
+  const stockLearnings = [];
 
   for (const entry of entries) {
     if (!reportsOverflow && entry.type === 'custom_message' && entry.customType === 'advisor') {
@@ -102,6 +131,16 @@ function snapshot(entries, sourceId) {
     // Reports can land after a newer prompt. Preserve that suppression evidence
     // while cutting off the prompt window at the actual reviewed source.
     readPrompts ||= entry.id === sourceId;
+    if (!source && entry.type === 'message') {
+      if (entry.message.role !== 'user') {
+        collectStockLearnings(entry.message, acknowledged, stockLearnings);
+      } else if (!readPrompts || !isRealUserEntry(entry)) {
+        // Discard writes from a later user prompt or synthetic continuation.
+        acknowledged.clear();
+        stockLearnings.length = 0;
+      }
+    }
+
     if (readPrompts && !promptsOverflow && isRealUserEntry(entry)) {
       const { message } = entry;
       if (recentPrompts.length === HISTORY_PROMPT_LIMIT) {
@@ -124,5 +163,5 @@ function snapshot(entries, sourceId) {
     if (source !== null && lastReport !== null && promptsOverflow && reportsOverflow) break;
   }
 
-  return { source, lastReport, recentPrompts, recentReports, historyTruncated };
+  return { source, stockLearnings: source ? stockLearnings : [], lastReport, recentPrompts, recentReports, historyTruncated };
 }

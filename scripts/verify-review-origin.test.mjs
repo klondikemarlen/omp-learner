@@ -91,18 +91,24 @@ function reviewFixture(t) {
     startEval: (id, ctx = advisor) => emit('tool_call', { toolName: 'eval', toolCallId: id }, ctx),
     finishEval: (id) => emit('tool_result', { toolName: 'eval', toolCallId: id }),
     read: async (id = 'js-learner_current_source-one') => (await sourceTool.execute(id, {}, undefined, undefined, main)).details,
+    retirement(sourceId, callId) {
+      const invocation = origin.capture('learner_retire_memory', 'js-learner_retire_memory-one', main);
+      return origin.readRetirement(invocation, undefined, sourceId, callId);
+    },
     file: (evidence, id = 'js-learner_file_ticket-one') => ticketTool.execute(id, {
       target: 'knowledge_base', title: 'Durable correction', proposal: 'Use the exact reviewed source.', evidence, confidence: 'high',
     }, undefined, undefined, main),
   };
 }
 
-function recordLearn(fixture, id, memory, { isError = false, receipt = 'Lesson stored.' } = {}) {
+function recordLearn(fixture, id, memory, { isError = false, receipt = 'Lesson stored.', args = {}, parallel = [] } = {}) {
   fixture.append({ id: `call-${id}`, type: 'message', message: {
-    role: 'assistant', content: [{ type: 'toolCall', name: 'learn', id, arguments: { memory, context: 'private' } }],
+    role: 'assistant', timestamp: 100, content: [
+      { type: 'toolCall', name: 'learn', id, arguments: { memory, context: 'private', ...args } }, ...parallel,
+    ],
   } });
   fixture.append({ id: `result-${id}`, type: 'message', message: {
-    role: 'toolResult', toolName: 'learn', toolCallId: id, isError, content: [{ type: 'text', text: receipt }],
+    role: 'toolResult', timestamp: 110, toolName: 'learn', toolCallId: id, isError, content: [{ type: 'text', text: receipt }],
   } });
 }
 
@@ -123,8 +129,33 @@ test('a delayed review sees acknowledged primary writes for its own prompt only'
   fixture.writeUpdate(heading(), markerChunk(marker), evalRow('inspect'));
 
   assert.deepEqual((await fixture.read()).stockLearnings, [
-    { memory: 'Keep the initial diagnosis.' }, { memory: 'Preserve the original failure.' },
+    { memory: 'Keep the initial diagnosis.' }, { memory: 'Preserve the original failure.', callId: 'stored', context: 'private' },
   ]);
+  assert.deepEqual(await fixture.retirement('origin', 'stored'), {
+    memory: 'Preserve the original failure.', context: 'private', timestamp: 100, completedAt: 110,
+  });
+  assert.equal(await fixture.retirement('origin', 'later-write'), null);
+  assert.equal(await fixture.retirement('later', 'stored'), null);
+  assert.equal(await fixture.retirement('origin', 'queued'), null);
+});
+
+test('global, managed-skill and parallel writes remain leads but cannot authorize deletion', async (t) => {
+  const fixture = reviewFixture(t);
+  const marker = fixture.prepare();
+  fixture.append(user('origin'));
+  fixture.storeMarker('origin-marker', marker);
+  recordLearn(fixture, 'shared', 'Keep shared memory.', { args: { scope: 'global' } });
+  recordLearn(fixture, 'skill', 'Keep skill memory.', { args: { skill: { name: 'review' } } });
+  recordLearn(fixture, 'batch', 'Keep concurrent memory.', {
+    parallel: [{ type: 'toolCall', name: 'eval', id: 'other', arguments: {} }],
+  });
+  fixture.startEval('inspect');
+  fixture.writeUpdate(heading(), markerChunk(marker), evalRow('inspect'));
+
+  assert.deepEqual((await fixture.read()).stockLearnings, [
+    { memory: 'Keep concurrent memory.' }, { memory: 'Keep skill memory.' }, { memory: 'Keep shared memory.' },
+  ]);
+  for (const id of ['shared', 'skill', 'batch']) assert.equal(await fixture.retirement('origin', id), null);
 });
 
 test('delayed review stays on A with adjacent companions and later reports, and permits only one ticket for A', async (t) => {

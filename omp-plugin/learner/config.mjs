@@ -104,6 +104,8 @@ function learnerAdvisorBlock(agentDir) {
   return [
     MARKER_START,
     '  - name: learner',
+    '    reviewMode: agent-end',
+    '    syncBacklog: "off"',
     '    tools: [read, grep, glob, learn, eval]',
     '    instructions: |',
     `      @${path.join(agentDir, LEARNER_DIR, WATCHDOG_INSTRUCTIONS_FILE)}`,

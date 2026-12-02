@@ -2,6 +2,7 @@ import manifest from '../package.json' with { type: 'json' };
 import { createLearnerTicketTool } from './learner/ticket.mjs';
 import { configureLearner, disableLearner, readConfiguration, resolveAgentDir } from './learner/config.mjs';
 import { createLearnerReportTool } from './learner/report.mjs';
+import { createLearnerRetirementTool } from './learner/retirement.mjs';
 import { registerLearnerOrigin } from './learner/origin.mjs';
 import { createLearnerSourceTool } from './learner/source.mjs';
 
@@ -16,6 +17,9 @@ export function registerLearnerPlugin(pi) {
     const origin = registerLearnerOrigin(pi, (ctx) => learnerEnabled(pi, ctx));
     pi.registerTool?.(createLearnerTicketTool({ agentDir: (ctx) => agentDir(pi, ctx), origin, z }));
     pi.registerTool?.(createLearnerReportTool({ z }));
+    pi.registerTool?.(createLearnerRetirementTool({
+      origin, z, knowledgeBaseRepository: (ctx) => readConfiguration(agentDir(pi, ctx)).knowledgeBaseRepository,
+    }));
     pi.registerTool?.(createLearnerSourceTool({ origin, z }));
   }
 

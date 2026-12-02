@@ -73,11 +73,11 @@ function* reverseBranch(manager) {
 
 // Walk only the primary branch. Advisor calls live in their own journals.
 // Results precede calls in the reverse walk; match within one assistant batch.
-function collectStockLearnings(message, acknowledged, learnings) {
+function collectStockLearnings(message, acknowledged, learnings, retirementCandidates) {
   if (message.role === 'toolResult' && message.toolName === 'learn' && !message.isError) {
-    const confirmed = message.content.some((part) =>
+    const receipt = message.content.find((part) =>
       part.type === 'text' && /^Lesson (?:stored|queued for retention)\./.test(part.text));
-    if (confirmed) acknowledged.add(message.toolCallId);
+    if (receipt) acknowledged.set(message.toolCallId, receipt.text === 'Lesson stored.' ? message.timestamp : null);
     return;
   }
 
@@ -85,19 +85,46 @@ function collectStockLearnings(message, acknowledged, learnings) {
   if (Array.isArray(message.content)) {
     for (const call of message.content) {
       if (learnings.length === STOCK_LEARNING_LIMIT) break;
-      if (call.type !== 'toolCall' || call.name !== 'learn' || !acknowledged.delete(call.id)) continue;
+      if (call.type !== 'toolCall' || call.name !== 'learn' || !acknowledged.has(call.id)) continue;
+      const completedAt = acknowledged.get(call.id);
+      acknowledged.delete(call.id);
 
       const memory = call.arguments?.memory;
       // A partial memory could describe a different lesson.
       if (typeof memory === 'string' && memory.length <= HISTORY_TEXT_LIMIT && memory.trim()) {
-        learnings.push({ memory });
+        // Parallel calls share a time window and cannot identify which call created the row.
+        const singleWrite = retirementCandidates && !message.content.some((part) => part.type === 'toolCall' && part !== call);
+        const candidate = singleWrite && projectWrite(call, message.timestamp, completedAt);
+        if (candidate) {
+          retirementCandidates.set(call.id, candidate);
+          learnings.push({ memory, callId: call.id, context: candidate.context });
+        } else {
+          learnings.push({ memory });
+        }
       }
     }
   }
   acknowledged.clear();
 }
 
-function snapshot(entries, sourceId) {
+function projectWrite(call, timestamp, completedAt) {
+  const { memory, context = null, scope, skill } = call.arguments;
+  if (skill || (scope && scope !== 'project')) {
+    return null;
+  }
+
+  if (!Number.isFinite(timestamp) || !Number.isFinite(completedAt) || completedAt < timestamp) {
+    return null;
+  }
+
+  if (context !== null && (typeof context !== 'string' || context.length > HISTORY_TEXT_LIMIT)) {
+    return null;
+  }
+
+  return { memory, context, timestamp, completedAt };
+}
+
+function snapshot(entries, sourceId, retirementCandidates) {
   let source = null;
   let lastReport = null;
   let historyTruncated = false;
@@ -106,7 +133,7 @@ function snapshot(entries, sourceId) {
   let reportsOverflow = false;
   const recentPrompts = [];
   const recentReports = [];
-  const acknowledged = new Set();
+  const acknowledged = new Map();
   const stockLearnings = [];
 
   for (const entry of entries) {
@@ -133,11 +160,12 @@ function snapshot(entries, sourceId) {
     readPrompts ||= entry.id === sourceId;
     if (!source && entry.type === 'message') {
       if (entry.message.role !== 'user') {
-        collectStockLearnings(entry.message, acknowledged, stockLearnings);
+        collectStockLearnings(entry.message, acknowledged, stockLearnings, retirementCandidates);
       } else if (!readPrompts || !isRealUserEntry(entry)) {
         // Discard writes from a later user prompt or synthetic continuation.
         acknowledged.clear();
         stockLearnings.length = 0;
+        retirementCandidates?.clear();
       }
     }
 

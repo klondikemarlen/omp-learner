@@ -31,6 +31,7 @@ const resumedOrdinaryTurn = await run([
 ]);
 assert.deepEqual(resumedOrdinaryTurn.details, {
   source: { id: 'question', text: 'Do we still need ordering here?' },
+  stockLearnings: [],
   lastReport: correctionReport.details.notes[0].note,
   recentPrompts: [
     { id: 'question', text: 'Do we still need ordering here?', truncated: false },
@@ -48,6 +49,7 @@ const repeatedYield = await run([
 ]);
 assert.deepEqual(repeatedYield.details, {
   source: { id: 'correction', text: 'Correction: no feature summaries in source READMEs.' },
+  stockLearnings: [],
   lastReport: correctionReport.details.notes[0].note,
   recentPrompts: [
     { id: 'correction', text: 'Correction: no feature summaries in source READMEs.', truncated: false },
@@ -73,6 +75,7 @@ const newRelatedCorrection = await run([
 ]);
 assert.deepEqual(newRelatedCorrection.details, {
   source: { id: 'new', text: 'Correction: put contributor commands before rationale.' },
+  stockLearnings: [],
   lastReport: newCorrectionReport.details.notes[0].note,
   recentPrompts: [
     { id: 'new', text: 'Correction: put contributor commands before rationale.', truncated: false },
@@ -112,6 +115,7 @@ const attributionFiltered = await run([
 ]);
 assert.deepEqual(attributionFiltered.details, {
   source: { id: 'unattributed-user', text: 'Unattributed role=user remains a real user prompt.' },
+  stockLearnings: [],
   lastReport: 'Only this Learner note is included.',
   recentPrompts: [
     { id: 'unattributed-user', text: 'Unattributed role=user remains a real user prompt.', truncated: false },
@@ -166,6 +170,7 @@ assert.equal(longHistory.details.historyTruncated, true);
 const emptySource = await run([], 'empty');
 assert.deepEqual(emptySource.details, {
   source: null,
+  stockLearnings: [],
   lastReport: null,
   recentPrompts: [],
   recentReports: [],

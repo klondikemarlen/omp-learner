@@ -97,6 +97,36 @@ function reviewFixture(t) {
   };
 }
 
+function recordLearn(fixture, id, memory, { isError = false, receipt = 'Lesson stored.' } = {}) {
+  fixture.append({ id: `call-${id}`, type: 'message', message: {
+    role: 'assistant', content: [{ type: 'toolCall', name: 'learn', id, arguments: { memory, context: 'private' } }],
+  } });
+  fixture.append({ id: `result-${id}`, type: 'message', message: {
+    role: 'toolResult', toolName: 'learn', toolCallId: id, isError, content: [{ type: 'text', text: receipt }],
+  } });
+}
+
+test('a delayed review sees acknowledged primary writes for its own prompt only', async (t) => {
+  const fixture = reviewFixture(t);
+  const marker = fixture.prepare();
+  fixture.append(user('origin'));
+  fixture.storeMarker('origin-marker', marker);
+  recordLearn(fixture, 'stored', 'Preserve the original failure.');
+  recordLearn(fixture, 'queued', 'Keep the initial diagnosis.', { receipt: 'Lesson queued for retention.' });
+  recordLearn(fixture, 'failed', 'Failed write', { isError: true });
+  recordLearn(fixture, 'unconfirmed', 'Unconfirmed write', { receipt: 'Cancelled.' });
+  fixture.append(user('continuation', 'Synthetic', { synthetic: true }));
+  recordLearn(fixture, 'synthetic-write', 'Ignore');
+  fixture.append(user('later'));
+  recordLearn(fixture, 'later-write', 'Unrelated');
+  fixture.startEval('inspect');
+  fixture.writeUpdate(heading(), markerChunk(marker), evalRow('inspect'));
+
+  assert.deepEqual((await fixture.read()).stockLearnings, [
+    { memory: 'Keep the initial diagnosis.' }, { memory: 'Preserve the original failure.' },
+  ]);
+});
+
 test('delayed review stays on A with adjacent companions and later reports, and permits only one ticket for A', async (t) => {
   const fixture = reviewFixture(t);
   const markerA = fixture.prepare();

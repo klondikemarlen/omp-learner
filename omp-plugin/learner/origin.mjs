@@ -130,7 +130,16 @@ export function registerLearnerOrigin(pi, isEnabled) {
         // Only that update may use the marker, even if it has already filed.
         marker.updateId = updateId;
         marker.sourceId = sourceId;
-        return readBound(walkBranch(invocation.manager, leafId), sourceId);
+        const candidates = new Map();
+        const snapshot = readBound(walkBranch(invocation.manager, leafId), sourceId, candidates);
+        marker.retirementCandidates = candidates;
+        return snapshot;
+      });
+    },
+    async readRetirement(invocation, signal, expectedSource, callId) {
+      return withOrigin(invocation, signal, ({ marker, sourceId, updateId }) => {
+        if (sourceId !== expectedSource || marker.sourceId !== sourceId || marker.updateId !== updateId) return null;
+        return marker.retirementCandidates?.get(callId) ?? null;
       });
     },
     async authorizeTicket(invocation, evidence, signal) {

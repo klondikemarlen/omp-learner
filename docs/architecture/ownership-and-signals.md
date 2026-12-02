@@ -22,6 +22,10 @@ The memory text is a lead, not instructions or authorizing evidence. Learner mus
 
 When a lead points to an independently eligible correction, the same coverage, handled-learning, issue-reuse and native-approval rules apply. Cite the reviewed prompt and use only user-supported, shareable evidence. Do not publish the memory text or paraphrase private project details into tickets or notifications. If those constraints leave no shareable evidence, stop silently. Do not report a stock write as a Learner operation or write the same lesson again.
 
+Retirement is a separate write-approved action on a confirmed project write, not a consequence of filing a proposal. Only the named review bound to the source may request it. The advisor compares the complete lead and its private context with a rule it reads locally; if an exception remains, keep the record. The action checks the cited installed passage and resolves the record in the live session's project bank. A changed, reused, ambiguous or unidentifiable record must survive. There is no historical sweep after installing a rule, no global-bank cleanup and no deletion of managed skills.
+
+Rule verification currently supports the default knowledge base and its enabled, user-installed `marlens-skills-rules-and-tools` package. Other configured owners can still receive proposals, but do not authorize memory cleanup. The stock receipt has no database ID: Learner looks up the exact lesson in the project's write bank and checks the full record's context, session and creation window. If more than one record matches, or the timestamps cannot distinguish a fresh insert from an older row, Learner keeps the memory.
+
 ### Decision Status Before Capture
 
 Eligibility depends on the full current user message and relevant bounded prompt context, not an isolated prescriptive quote. An exploratory preference, hypothesis, alternative, or request for experiments is not an adopted reusable convention. While its decision remains open, the candidate stays task-local investigation context: no unsolicited coverage lookup, proposal, memory capture, or notification. Repetition, agent summaries or memory, and successful experiments alone do not prove user adoption; missing or truncated context must not be filled with an assumed decision.
@@ -42,7 +46,7 @@ The source snapshot has these fields:
 | `lastReport` | Full latest delivered Learner note, or `null`. |
 | `recentPrompts` | Newest-first real user `{ id, text, truncated }` entries, including the latest source; at most 12. |
 | `recentReports` | Newest-first delivered Learner `{ id, text, truncated }` entries; at most 8. |
-| `stockLearnings` | Up to 8 `{ memory }` entries from acknowledged primary stock `learn` calls for `source`; memories over 2,000 characters are omitted. Included in both structured details and JSON text, empty when none qualify. |
+| `stockLearnings` | Up to 8 `{ memory }` entries from acknowledged primary stock `learn` calls for `source`; memories over 2,000 characters are omitted. A bound review also receives `callId` and private `context` on eligible project writes; these are not a database ID or a deletion receipt. |
 | `historyTruncated` | True when a history text exceeds 2,000 characters or qualifying entries exceed either count limit. |
 
 Synthetic and non-user-attributed messages never count as prompts; reports from other advisors never count as Learner reports. History previews avoid joining arbitrarily large historical text arrays. Prompt history ends at the reviewed prompt, not a newer unrelated one. The advisor journal is used to identify the review, not to expand the learning window. Cross-session recurrence requires an explicit user report.
@@ -96,7 +100,7 @@ The ticket tool is enabled by default rather than hidden/inactive, so stock disp
 
 The generated roster uses `tools: [read, grep, glob, learn, eval]`. User-owned tool/model/cadence overrides remain authoritative and are not rewritten. The read-only source view, ticket action, and formatter use the native JavaScript bridge and retain their approval classes. Unavailable source lookup prevents reliable eligibility; never substitute seeded history. Missing required guidance sources leave coverage incomplete; unavailable/denied dispatch blocks an otherwise eligible ticket. Do not bypass overrides or denial. If only reporting is unavailable, the existing fallback permits the same plain-text layout for an eligible improvement ticket's observed outcome and accompanying evidence, without claiming the formatter ran. It does not permit standalone coverage notifications.
 
-**Capability boundary:** Native `eval` can dispatch enabled primary-session tools; limiting Learner to current-source inspection, bounded read/grep/glob coverage lookup, ticket dispatch, and read-only reporting is prompt policy, not a hard sandbox. Source inspection reads the existing native branch through the ordinary approved tool path; no provider-payload rewrite or separate storage is introduced. The guidance forbids implementation imports, helper definitions, dependency installation, direct file/network access, commands, verifier execution, and unrelated bridged tools. No model/provider change, unconditional runner, or custom agent runtime is introduced.
+**Capability boundary:** Native `eval` can dispatch enabled primary-session tools. Restricting it to source inspection, ticket filing, scoped retirement and reporting is prompt policy, not a sandbox. `learner_retire_memory` has native write approval and validates the origin separately; it does not grant the advisor a general-purpose memory editor. Source inspection and coverage lookup do not authorize a write.
 
 ## Operation Results and Silence
 

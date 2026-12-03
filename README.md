@@ -54,8 +54,6 @@ One-off ordinary requests, verifier evidence, PASS/FAIL/BLOCKED feedback, one-of
 
 Learner surfaces actionable improvement-ticket outcomes, not announcements of existing knowledge. Already-covered corrections and recurring tasks stay silent. Notifications show a readable heading—“Improvement ticket created”, “reused”, “blocked”, or “failed”—followed by the concise improvement subject and exact issue URL or observed failure reason. Coverage classifications, bounded-search evidence, and supplementary memory acknowledgments remain in structured records and ticket evidence, not the notification. Filing records a proposal, not active guidance; that distinction does not require a repetitive disclaimer on every note. Failed eligible actions remain non-blocking. See [Operation Results and Silence](docs/architecture/ownership-and-signals.md#operation-results-and-silence) for the result shape and enforcement boundary.
 
-Repeated failed or unchanged edit calls are blocked with a recovery prompt so the agent can re-read the current state and retry with a fresh anchor.
-
 Learner and `omp-verifier` preserve each other's marked roster entries on fresh sessions. The advisor requires OMP's normal `advisor.enabled` setting and an `advisor` model role. Core learning additionally requires `autolearn.enabled` and a supported memory backend.
 
 ### Recurring Requests and Existing Workflows

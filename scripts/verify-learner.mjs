@@ -375,6 +375,7 @@ try {
   assert.equal(messages.at(-1).content, `Version: v${version}\nAdvisor: on`);
 
   await commands.get('learner').handler('setup https://github.com/owner/repository.git', { agentDir });
+  assert.equal(messages.at(-1).content, 'Learner enabled. Shared-guidance repository: owner/repository.');
   assert.equal(readConfiguration(agentDir).knowledgeBaseRepository, 'owner/repository');
   const previousConfiguration = readFileSync(configurationPath(agentDir), 'utf8');
   const previousWatchdog = readFileSync(path.join(agentDir, 'WATCHDOG.yml'), 'utf8');

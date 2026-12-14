@@ -19,7 +19,7 @@ const scalar = {
   optional() { return this; },
   positive() { return this; },
 };
-const z = { object: (shape) => shape, enum: (values) => values, string: () => scalar, number: () => scalar };
+const z = { object: (shape) => shape, enum: (values) => values, string: () => scalar, number: () => scalar, boolean: () => scalar };
 
 const user = (id, text = IDEMPOTENT_PROMPT, flags) => ({
   id,
@@ -90,7 +90,7 @@ function reviewFixture(t) {
     },
     startEval: (id, ctx = advisor) => emit('tool_call', { toolName: 'eval', toolCallId: id }, ctx),
     finishEval: (id) => emit('tool_result', { toolName: 'eval', toolCallId: id }),
-    read: async (id = 'js-learner_current_source-one') => (await sourceTool.execute(id, {}, undefined, undefined, main)).details,
+    read: async (id = 'js-learner_current_source-one', params = {}) => (await sourceTool.execute(id, params, undefined, undefined, main)).details,
     retirement(sourceId, callId) {
       const invocation = origin.capture('learner_retire_memory', 'js-learner_retire_memory-one', main);
       return origin.readRetirement(invocation, undefined, sourceId, callId);
@@ -320,11 +320,12 @@ test('when a conversation resumes, the new correction keeps its own source and s
     markerChunk(fresh), evalRow('resumed-review'));
 
   // Act
-  const snapshot = await fixture.read();
+  const snapshot = await fixture.read('js-learner_current_source-compact', { compact: true });
 
   // Assert
   assert.deepEqual(snapshot.source, { id: 'resumed', text: IDEMPOTENT_PROMPT });
   assert.deepEqual(snapshot.stockLearnings, [{ memory: 'New lesson', callId: 'fresh-learn', context: 'private' }]);
+  assert.deepEqual(snapshot.earlierPrompts, [{ id: 'previous', text: IDEMPOTENT_PROMPT, truncated: false }]);
   await assert.rejects(fixture.file('- Source (`previous`): replayed correction'), INVALID_SOURCE);
   const ticket = await fixture.file('- Source (`resumed`): current correction');
   assert.deepEqual(ticket.details, { created: true, url: ISSUE_URL });

@@ -260,9 +260,14 @@ function advisorCycles(entries) {
   const cycles = [];
   let cycle;
   for (const { message } of entries) {
-    if (message?.role === 'user' && messageText(message).startsWith('### Session update')) {
-      cycle = { update: messageText(message), calls: [], results: new Map(), end: null };
-      cycles.push(cycle);
+    if (message?.role === 'user') {
+      const chunk = messageText(message);
+      if (chunk.startsWith('### Session update')) {
+        cycle = { update: chunk, calls: [], results: new Map(), end: null };
+        cycles.push(cycle);
+      } else if (cycle && message.synthetic && message.attribution === 'agent') {
+        cycle.update += `\n${chunk}`;
+      }
     } else if (cycle && message?.role === 'assistant') {
       cycle.calls.push(...message.content.filter(({ type }) => type === 'toolCall'));
       if (message.stopReason !== 'toolUse') cycle.end = message.stopReason;

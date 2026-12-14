@@ -45,12 +45,13 @@ export function createLearnerSourceTool({ origin, z }) {
     label: 'Read Current Learner Source',
     description: 'Read the originating real user message, its acknowledged stock learn calls, and bounded recent prompts and Learner reports. A direct primary call reads the latest real user message. No reporting, storage, or execution.',
     approval: 'read',
-    parameters: z.object({}),
-    async execute(toolCallId, _params, signal, _onUpdate, ctx) {
+    parameters: z.object({ compact: z.boolean().optional().describe('Return the current source and newest report only once.') }),
+    async execute(toolCallId, { compact = false }, signal, _onUpdate, ctx) {
       const invocation = origin?.capture(TOOL_NAME, toolCallId, ctx);
-      const readDirect = () => snapshot(reverseBranch(ctx?.sessionManager));
-      const source = origin ? await origin.readSource(invocation, signal, readDirect, snapshot) : readDirect();
-      const details = source ?? snapshot([]);
+      const readDirect = () => snapshot(reverseBranch(ctx?.sessionManager), { compact });
+      const readBound = (entries, sourceId, retirementCandidates) => snapshot(entries, { compact, sourceId, retirementCandidates });
+      const source = origin ? await origin.readSource(invocation, signal, readDirect, readBound) : readDirect();
+      const details = source ?? snapshot([], { compact });
 
       return {
         content: [{ type: 'text', text: JSON.stringify(details) }],
@@ -124,7 +125,7 @@ function projectWrite(call, timestamp, completedAt) {
   return { memory, context, timestamp, completedAt };
 }
 
-function snapshot(entries, sourceId, retirementCandidates) {
+function snapshot(entries, { compact, sourceId, retirementCandidates }) {
   let source = null;
   let lastReport = null;
   let historyTruncated = false;
@@ -140,17 +141,16 @@ function snapshot(entries, sourceId, retirementCandidates) {
     if (!reportsOverflow && entry.type === 'custom_message' && entry.customType === 'advisor') {
       const note = entry.details?.notes?.find((item) => item.advisor === 'learner' && typeof item.note === 'string');
       if (note) {
-        if (lastReport === null) lastReport = note.note;
+        const newest = lastReport === null;
+        if (newest) lastReport = note.note;
         if (recentReports.length === HISTORY_REPORT_LIMIT) {
           reportsOverflow = true;
           historyTruncated = true;
         } else {
-          const preview = {
-            text: note.note.slice(0, HISTORY_TEXT_LIMIT),
-            truncated: note.note.length > HISTORY_TEXT_LIMIT,
-          };
-          recentReports.push({ id: entry.id, ...preview });
-          historyTruncated ||= preview.truncated;
+          const truncated = !(compact && newest) && note.note.length > HISTORY_TEXT_LIMIT;
+          const text = truncated ? note.note.slice(0, HISTORY_TEXT_LIMIT) : note.note;
+          recentReports.push({ id: entry.id, text, truncated });
+          historyTruncated ||= truncated;
         }
       }
     }
@@ -171,24 +171,32 @@ function snapshot(entries, sourceId, retirementCandidates) {
 
     if (readPrompts && !promptsOverflow && isRealUserEntry(entry)) {
       const { message } = entry;
-      if (recentPrompts.length === HISTORY_PROMPT_LIMIT) {
+      const sourceCount = compact && source !== null ? 1 : 0;
+      if (recentPrompts.length + sourceCount === HISTORY_PROMPT_LIMIT) {
         promptsOverflow = true;
         historyTruncated = true;
-      } else {
-        let preview;
-        if (source === null) {
-          const text = getMessageText(message);
-          source = { id: entry.id, text };
-          preview = { text: text.slice(0, HISTORY_TEXT_LIMIT), truncated: text.length > HISTORY_TEXT_LIMIT };
-        } else {
-          preview = getMessagePreview(message);
+      } else if (source === null) {
+        const text = getMessageText(message);
+        source = { id: entry.id, text };
+        if (!compact) {
+          const truncated = text.length > HISTORY_TEXT_LIMIT;
+          recentPrompts.push({ id: entry.id, text: text.slice(0, HISTORY_TEXT_LIMIT), truncated });
+          historyTruncated ||= truncated;
         }
+      } else {
+        const preview = getMessagePreview(message);
         recentPrompts.push({ id: entry.id, ...preview });
         historyTruncated ||= preview.truncated;
       }
     }
 
     if (source !== null && lastReport !== null && promptsOverflow && reportsOverflow) break;
+  }
+
+  if (compact) {
+    if (!source) return { source: null };
+
+    return { source, stockLearnings, earlierPrompts: recentPrompts, recentReports, historyTruncated };
   }
 
   return { source, stockLearnings: source ? stockLearnings : [], lastReport, recentPrompts, recentReports, historyTruncated };

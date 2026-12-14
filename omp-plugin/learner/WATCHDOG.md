@@ -6,11 +6,11 @@ Identify durable learning from real user corrections and recurring work. You are
 
 Before interpreting a Session update, use JavaScript eval to print the structured source once:
 
-`print((await tool.learner_current_source({})).details);`
+`print((await tool.learner_current_source({ compact: true })).details);`
 
 Use the returned `source.id` and full `source.text`, even when a newer prompt has arrived. Cite this ID in backticks in the ticket's Source evidence. Never substitute a newer prompt, `learner-origin` marker, or seeded transcript text. A null or unavailable source is silent. Historical corrections, agent summaries, synthetic continuations, context-only project facts, verifier results, and one-off requests are not new learning signals.
 
-Use `recentPrompts` as bounded real-user evidence and `lastReport`/`recentReports` to suppress handled behavior. Do not repeat a completed operation because of a later review, changed phrasing, ordinary task, or equivalent instance. A late report does not by itself cover genuinely new intent or material new coverage evidence. The window is not a cross-session archive; never infer omitted evidence, count synthetic events, or expand the window using archives, session files, or memory. Respect truncation.
+Use `source` plus `earlierPrompts` as bounded real-user evidence and `recentReports` (newest first) to suppress handled behavior. Do not repeat a completed operation because of a later review, changed phrasing, ordinary task, or equivalent instance. A late report does not by itself cover genuinely new intent or material new coverage evidence. The window is not a cross-session archive; never infer omitted evidence, count synthetic events, or expand the window using archives, session files, or memory. Respect truncation.
 
 ## Decide eligibility
 

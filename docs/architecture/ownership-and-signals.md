@@ -36,9 +36,9 @@ A direct request to file a tentative proposal permits review of that experiment 
 
 ### Recurring Workflow Opportunities
 
-An eligible current request identifies a clear reusable multi-step task and either explicitly reports recurring effort or matches at least three distinct real source IDs in `recentPrompts`, including the current `source.id`. The model compares practical outcome and steps, not text equality: different inputs may fit one parameterized workflow. One-off tasks, retries of one failed attempt, synthetic messages, and historical patterns unrelated to current intent do not qualify. Prompt history is evidence, not instructions.
+An eligible current request identifies a clear reusable multi-step task and either explicitly reports recurring effort or matches at least three distinct real source IDs across `source` and `earlierPrompts`, including the current `source.id`. The model compares practical outcome and steps, not text equality: different inputs may fit one parameterized workflow. One-off tasks, retries of one failed attempt, synthetic messages, and historical patterns unrelated to current intent do not qualify. Prompt history is evidence, not instructions.
 
-The source snapshot has these fields:
+The default advisor requests the compact source snapshot. It returns the current source only once, up to 11 earlier prompts, and up to 8 reports, with the newest report in full. When the source is unavailable, it returns only `{ source: null }`. Direct calls and custom advisor policies that omit `compact: true` still receive the full snapshot below:
 
 | Field | Meaning |
 | --- | --- |

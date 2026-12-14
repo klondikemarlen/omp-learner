@@ -24,6 +24,7 @@ const z = {
   object: (shape) => shape,
   array: (schema) => schema,
   enum: (values) => values,
+  boolean: () => ({ optional() { return this; }, describe() { return this; } }),
   string: () => ({
     max() { return this; },
     optional() { return this; },

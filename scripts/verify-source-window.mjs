@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createLearnerSourceTool } from '../omp-plugin/learner/source.mjs';
 
-const tool = createLearnerSourceTool({ z: { object: (shape) => shape } });
+const boolean = { optional() { return this; }, describe() { return this; } };
+const tool = createLearnerSourceTool({ z: { object: (shape) => shape, boolean: () => boolean } });
 
 const learnerReport = (id, note) => ({
   type: 'custom_message',
@@ -16,7 +17,7 @@ const userMessage = (id, content, extras = {}) => ({
   message: { role: 'user', content, ...extras },
 });
 
-const run = (branch, id = 'source-window') => tool.execute(id, {}, undefined, undefined, {
+const run = (branch, id = 'source-window', params = {}) => tool.execute(id, params, undefined, undefined, {
   sessionManager: { getBranch: () => branch },
 });
 
@@ -142,6 +143,15 @@ assert.equal(countLimited.details.source.id, 'prompt-14');
 assert.equal(countLimited.details.lastReport, 'Report 9');
 assert.equal(countLimited.details.historyTruncated, true);
 
+const compactCountLimited = await run(countLimitedBranch, 'compact-count-limits', { compact: true });
+assert.deepEqual(compactCountLimited.details, {
+  source: countLimited.details.source,
+  stockLearnings: [],
+  earlierPrompts: countLimited.details.recentPrompts.slice(1),
+  recentReports: countLimited.details.recentReports,
+  historyTruncated: true,
+});
+
 const longText = 'x'.repeat(2001);
 const segmentedLongText = [
   { type: 'text', text: 'a'.repeat(1500) },
@@ -149,12 +159,13 @@ const segmentedLongText = [
   { type: 'text', text: 'b'.repeat(600) },
 ];
 const longReport = learnerReport('long-report', longText);
-const longHistory = await run([
+const longBranch = [
   userMessage('segmented-old', segmentedLongText),
   learnerReport('older-long-report', longText),
   userMessage('long-current', longText),
   longReport,
-], 'character-limits');
+];
+const longHistory = await run(longBranch, 'character-limits');
 assert.equal(longHistory.details.source.text, longText);
 assert.deepEqual(longHistory.details.recentPrompts, [
   { id: 'long-current', text: 'x'.repeat(2000), truncated: true },
@@ -166,6 +177,19 @@ assert.deepEqual(longHistory.details.recentReports, [
   { id: 'older-long-report', text: 'x'.repeat(2000), truncated: true },
 ]);
 assert.equal(longHistory.details.historyTruncated, true);
+
+const compactLongHistory = await run(longBranch, 'compact-character-limits', { compact: true });
+assert.deepEqual(compactLongHistory.details, {
+  source: { id: 'long-current', text: longText },
+  stockLearnings: [],
+  earlierPrompts: [{ id: 'segmented-old', text: `${'a'.repeat(1500)}\n${'b'.repeat(499)}`, truncated: true }],
+  recentReports: [
+    { id: 'long-report', text: longText, truncated: false },
+    { id: 'older-long-report', text: 'x'.repeat(2000), truncated: true },
+  ],
+  historyTruncated: true,
+});
+assert.deepEqual((await run([longReport], 'compact-no-source', { compact: true })).details, { source: null });
 
 const emptySource = await run([], 'empty');
 assert.deepEqual(emptySource.details, {

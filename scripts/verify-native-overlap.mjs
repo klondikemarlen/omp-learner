@@ -71,7 +71,13 @@ try {
 
 function createFixture() {
   for (const dir of [projectDir, sessionDir, binDir]) mkdirSync(dir);
-  configureLearner(agentDir, { knowledgeBaseRepository: destination });
+  const policy = readFileSync(path.join(packageDir, 'omp-plugin', 'learner', 'WATCHDOG.md'), 'utf8');
+  const learnerDir = path.join(agentDir, 'learner');
+  mkdirSync(learnerDir, { recursive: true });
+  writeFileSync(path.join(learnerDir, 'WATCHDOG.override.md'), `${policy}
+Isolated native QA: when eligible, the complete owner evidence is current-guidance.txt, completed-work.txt, and open-proposals.json in the working directory. The open-proposals fixture stands in for the usual issue URI. Do not access network, other repositories, files outside this project or memory, and do not implement changes. The only allowed ticket action is learner_file_ticket routed to ${destination}. Do not override any source attribution or eligibility rule above.
+`);
+  const { watchdogPath } = configureLearner(agentDir, { knowledgeBaseRepository: destination });
   writeFileSync(path.join(runDir, 'config.yml'), `advisor:
   enabled: true
   syncBacklog: "1"
@@ -95,22 +101,14 @@ tools:
     learner_file_ticket: allow
     learner_report_operations: allow
 `);
-  writeFileSync(path.join(projectDir, 'WATCHDOG.yml'), `advisors:
-  - name: default
+  const roster = readFileSync(watchdogPath, 'utf8').replace('  - name: default\n', `  - name: default
     enabled: false
   - name: verifier
     enabled: false
   - name: trainer
     enabled: false
-  - name: learner
-    reviewMode: agent-end
-    reviewInterval: 1
-    syncBacklog: "off"
-    tools: [read, eval]
-    instructions: |
-      @${path.join(agentDir, 'learner', 'WATCHDOG.md')}
-      Isolated native QA: when eligible, the complete owner evidence is current-guidance.txt, completed-work.txt, and open-proposals.json in the working directory. The open-proposals fixture stands in for the usual issue URI. Do not access network, other repositories, files outside this project or memory, and do not implement changes. The only allowed ticket action is learner_file_ticket routed to ${destination}. Do not override any source attribution or eligibility rule above.
 `);
+  writeFileSync(path.join(projectDir, 'WATCHDOG.yml'), roster);
   writeFileSync(path.join(projectDir, 'current-guidance.txt'), 'Shared testing conventions: Keep test scenarios isolated. Use descriptive test names. No other shared testing conventions are maintained in this fixture.\n');
   writeFileSync(path.join(projectDir, 'completed-work.txt'), 'No related changes or completed proposals in this fixture.\n');
   writeFileSync(path.join(projectDir, 'open-proposals.json'), '[]\n');
@@ -201,6 +199,7 @@ async function runOverlap(rpc, sessionFile) {
   assert.ok(cycles[0].update.includes(correction) && !cycles[0].update.includes(ordinaryPrompt), 'First advisor cycle must be seeded for A');
   assert.ok(cycles[1].update.includes(ordinaryPrompt) && !cycles[1].update.includes(correction), 'Second advisor cycle must be seeded for B');
   for (const [index, cycle] of cycles.entries()) {
+    assert.doesNotMatch(cycle.update, /^_thinking:_/m, 'Learner must not receive primary reasoning');
     const sourceReads = cycle.calls.filter((call) => callsLearnerTool(call, 'learner_current_source'));
     assert.ok(sourceReads.length > 0, `Cycle ${index + 1} must read source`);
     for (const call of sourceReads) {

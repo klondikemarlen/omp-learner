@@ -105,6 +105,7 @@ function learnerAdvisorBlock(agentDir) {
     MARKER_START,
     '  - name: learner',
     '    reviewMode: agent-end',
+    '    includeReasoning: false',
     '    syncBacklog: "off"',
     '    tools: [read, grep, glob, learn, eval]',
     '    instructions: |',

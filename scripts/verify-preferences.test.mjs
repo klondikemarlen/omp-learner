@@ -50,6 +50,40 @@ test('when the native destination changes, applying settings refreshes Learner g
   assert.match(readFileSync(path.join(dir, 'learner', 'WATCHDOG.md'), 'utf8'), /Configured shared knowledge base: owner\/new/);
 });
 
+test('when native settings disable Learner with an invalid destination, applying removes its roster entry', async (t) => {
+  // Arrange
+  const { dir, settings, preferences } = createProfile(t, { advisorEnabled: true, knowledgeBaseRepository: 'owner/current' });
+  await preferences.apply();
+  settings.knowledgeBaseRepository = 'invalid';
+  settings.advisorEnabled = false;
+
+  // Act
+  await preferences.apply();
+
+  // Assert
+  assert.doesNotMatch(readFileSync(path.join(dir, 'WATCHDOG.yml'), 'utf8'), /^\s*- name: learner$/m);
+});
+
+test('when applying disabled native settings, Learner preserves the invalid destination for correction', async (t) => {
+  // Arrange
+  const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'invalid' });
+
+  // Act
+  await preferences.command(['apply']);
+
+  // Assert
+  assert.deepEqual(settings, { advisorEnabled: false, knowledgeBaseRepository: 'invalid' });
+});
+
+test('when enabling with an invalid saved destination, setup leaves the advisor off', async (t) => {
+  // Arrange
+  const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'invalid' });
+
+  // Act / Assert
+  await assert.rejects(preferences.command(['setup']), /GitHub owner\/repository/);
+  assert.equal(settings.advisorEnabled, false);
+});
+
 test('when setup receives an invalid destination, it preserves both native preferences', async (t) => {
   // Arrange
   const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'owner/current' });

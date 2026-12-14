@@ -30,17 +30,27 @@ export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
     const enabled = settings.advisorEnabled ?? settingsSchema.advisorEnabled.default;
     if (typeof enabled !== 'boolean') throw new Error('Advisor enabled must be true or false.');
 
-    return {
-      enabled,
-      knowledgeBaseRepository: normalizeRepository(settings.knowledgeBaseRepository ?? settingsSchema.knowledgeBaseRepository.default),
-    };
+    const knowledgeBaseRepository = settings.knowledgeBaseRepository ?? settingsSchema.knowledgeBaseRepository.default;
+    if (!enabled) return { enabled, knowledgeBaseRepository };
+
+    return { enabled, knowledgeBaseRepository: normalizeRepository(knowledgeBaseRepository) };
+  }
+
+  function applyProjection(configuration) {
+    if (!configuration.enabled) {
+      // A disabled advisor has no destination; preserve the user's saved text in native settings.
+      applyLearnerConfiguration(agentDir, { enabled: false, knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY });
+      return;
+    }
+
+    applyLearnerConfiguration(agentDir, configuration);
   }
 
   return {
     async apply() {
       const settings = await readSettings();
       const configuration = effective(settings);
-      applyLearnerConfiguration(agentDir, configuration);
+      applyProjection(configuration);
       return configuration;
     },
     async command(args) {
@@ -55,21 +65,20 @@ export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
         }
         const configuration = effective({ ...settings, advisorEnabled: true });
         await runConfig('set', ['advisorEnabled', 'true'], agentDir);
-        applyLearnerConfiguration(agentDir, configuration);
+        applyProjection(configuration);
         return `Learner enabled. Shared-guidance repository: ${configuration.knowledgeBaseRepository}.`;
       }
       if (command === 'off' && values.length === 0) {
         await readSettings();
         await runConfig('set', ['advisorEnabled', 'false'], agentDir);
-        // Disabling must work even if a UI edit saved an invalid destination.
-        applyLearnerConfiguration(agentDir, { enabled: false, knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY });
+        applyProjection({ enabled: false });
         return 'Learner advisor disabled.';
       }
       if ((command === 'status' || command === 'apply') && values.length === 0) {
         const configuration = effective(await readSettings());
         const status = `Version: v${manifest.version}\nAdvisor: ${configuration.enabled ? 'on' : 'off'}\nShared-guidance repository: ${configuration.knowledgeBaseRepository}`;
         if (command === 'apply') {
-          applyLearnerConfiguration(agentDir, configuration);
+          applyProjection(configuration);
           return `${status}\nRoster saved. Restart OMP or reload the advisor roster to apply it.`;
         }
         return status;

@@ -19,7 +19,8 @@ function createProfile(t, initialSettings = {}) {
   return { dir, settings, preferences: createLearnerPreferences(dir, runConfig) };
 }
 
-test('imports a missing legacy destination without replacing the native advisor switch', async (t) => {
+test('when the native advisor switch is already set, migration imports only the missing destination', async (t) => {
+  // Arrange
   const { dir, settings, preferences } = createProfile(t, { advisorEnabled: false });
   const learnerDir = path.join(dir, 'learner');
   mkdirSync(learnerDir);
@@ -29,25 +30,31 @@ test('imports a missing legacy destination without replacing the native advisor 
     knowledgeBaseRepository: 'owner/legacy',
   }));
 
+  // Act
   await preferences.apply();
 
+  // Assert
   assert.deepEqual(settings, { advisorEnabled: false, knowledgeBaseRepository: 'owner/legacy' });
 });
 
-test('reflects a change from native settings in the generated advisor roster and guidance', async (t) => {
+test('when the native destination changes, applying settings refreshes Learner guidance', async (t) => {
+  // Arrange
   const { dir, settings, preferences } = createProfile(t, { advisorEnabled: true, knowledgeBaseRepository: 'owner/old' });
   await preferences.apply();
   settings.knowledgeBaseRepository = 'owner/new';
 
+  // Act
   await preferences.command(['apply']);
 
+  // Assert
   assert.match(readFileSync(path.join(dir, 'learner', 'WATCHDOG.md'), 'utf8'), /Configured shared knowledge base: owner\/new/);
 });
 
-test('rejects an invalid slash destination without changing either native preference', async (t) => {
+test('when setup receives an invalid destination, it preserves both native preferences', async (t) => {
+  // Arrange
   const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'owner/current' });
 
+  // Act / Assert
   await assert.rejects(preferences.command(['setup', 'invalid']), /GitHub owner\/repository/);
-
   assert.deepEqual(settings, { advisorEnabled: false, knowledgeBaseRepository: 'owner/current' });
 });

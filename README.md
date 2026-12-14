@@ -138,7 +138,7 @@ node scripts/verify-native-replay.mjs
 node scripts/verify-native-replay.mjs --rule-refinement
 ```
 
-For overlapping prompts, run `node scripts/verify-native-overlap.mjs`. With the Learner wait disabled in the disposable session, this check admits an unrelated prompt before releasing the earlier source lookup. It requires the earlier correction's exact source ID, one isolated ticket receipt for it, and silence for the later prompt. Set `QA_PACKAGE_DIR` to exercise the installed package instead of the checkout.
+For overlapping prompts, run `node scripts/verify-native-overlap.mjs`. With the Learner wait disabled in the disposable session, this check admits an unrelated prompt before releasing the earlier source lookup. It requires the earlier correction's exact source ID, one isolated ticket receipt for it, and silence for the later prompt. Run `node scripts/verify-native-overlap.mjs --resume` to verify that a new correction produces an isolated ticket receipt even when OMP replays an earlier prompt after a restart. Set `QA_PACKAGE_DIR` to exercise the installed package instead of the checkout.
 
 The replay begins with deliberately stale instructions. Its silence and ticket/report assertions require the native advisor to consume the refreshed current policy, not merely register the command.
 

@@ -28,7 +28,7 @@ export default function nativeOverlapExtension(pi) {
       });
     },
     registerTool(tool) {
-      if (mode !== 'overlap') {
+      if (mode !== 'overlap' && mode !== 'resume') {
         pi.registerTool(tool);
         return;
       }
@@ -38,7 +38,7 @@ export default function nativeOverlapExtension(pi) {
         ...tool,
         async execute(callId, params, signal, onUpdate, context) {
           record('tool-start', { name, callId, params });
-          if (name === 'learner_current_source' && firstSourceCall) {
+          if (mode === 'overlap' && name === 'learner_current_source' && firstSourceCall) {
             firstSourceCall = false;
             record('source-gated');
             await waitForRelease(path.join(runDir, 'release-source'), signal);

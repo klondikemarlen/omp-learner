@@ -61,7 +61,7 @@ test('when native settings disable Learner with an invalid destination, applying
   await preferences.apply();
 
   // Assert
-  assert.doesNotMatch(readFileSync(path.join(dir, 'WATCHDOG.yml'), 'utf8'), /^  - name: learner$/m);
+  assert.doesNotMatch(readFileSync(path.join(dir, 'WATCHDOG.yml'), 'utf8'), /^\s*- name: learner$/m);
 });
 
 test('when applying disabled native settings, Learner preserves the invalid destination for correction', async (t) => {

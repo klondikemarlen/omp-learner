@@ -369,25 +369,30 @@ try {
     on(name, callback) { events.set(name, callback); },
     sendMessage(message) { messages.push(message); },
   };
-  registerLearnerPlugin(pi, { runConfig: runFixtureConfig });
+  const nativeSettings = { advisorEnabled: true, knowledgeBaseRepository: 'owner/repository' };
+  const nativeConfig = (action, [key, value]) => {
+    if (action === 'list') return JSON.stringify({ settings: nativeSettings });
+    assert.equal(action, 'set');
+    assert.equal(key, 'advisorEnabled');
+    nativeSettings.advisorEnabled = value === 'true';
+  };
+  configureLearner(agentDir, { knowledgeBaseRepository: nativeSettings.knowledgeBaseRepository });
+  registerLearnerPlugin(pi, { runConfig: nativeConfig });
   assert.equal(tools.get('learner_file_ticket').approval, 'write');
-  assert.deepEqual(commands.get('learner').getArgumentCompletions('').map((item) => item.label), ['setup', 'off', 'status', 'apply']);
+  assert.deepEqual(commands.get('learner').getArgumentCompletions('').map((item) => item.label), ['install', 'uninstall', 'status']);
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  await events.get('session_start')({ type: 'session_start' }, { agentDir });
+  await commands.get('learner').handler('uninstall', { agentDir });
   await commands.get('learner').handler('status', { agentDir });
-  assert.equal(messages.at(-1).content, `Version: v${version}\nAdvisor: on\nShared-guidance repository: ${readConfiguration(agentDir).knowledgeBaseRepository}`);
+  assert.equal(messages.at(-1).content, `Version: v${version}\nSaved advisor: off\nManaged roster on disk: off\nShared-guidance repository: owner/repository\nSettings pending restart.\nLive advisor and model: /advisor status`);
 
-  await commands.get('learner').handler('setup https://github.com/owner/repository.git', { agentDir });
-  assert.equal(messages.at(-1).content, 'Learner enabled. Shared-guidance repository: owner/repository.');
+  await commands.get('learner').handler('install', { agentDir });
+  assert.equal(messages.at(-1).content, 'Learner advisor installed. Restart OMP to start it.');
   assert.equal(readConfiguration(agentDir).knowledgeBaseRepository, 'owner/repository');
   const previousConfiguration = readFileSync(configurationPath(agentDir), 'utf8');
-  const previousWatchdog = readFileSync(path.join(agentDir, 'WATCHDOG.yml'), 'utf8');
-  await commands.get('learner').handler('setup not-a-repository', { agentDir });
-  assert.match(messages.at(-1).content, /Knowledge base must be a GitHub owner\/repository/);
-  assert.equal(readFileSync(configurationPath(agentDir), 'utf8'), previousConfiguration);
-  assert.equal(readFileSync(path.join(agentDir, 'WATCHDOG.yml'), 'utf8'), previousWatchdog);
 
-  await commands.get('learner').handler('setup owner repository', { agentDir });
-  assert.match(messages.at(-1).content, /Usage: \/learner setup \[owner\/repository\]/);
+  await commands.get('learner').handler('apply', { agentDir });
+  assert.equal(messages.at(-1).content, 'Usage: /learner install | uninstall | status');
 
   writeFileSync(configurationPath(agentDir), '{');
   const malformedCommands = new Map();
@@ -409,7 +414,7 @@ try {
   await malformedEvents.get('session_start')({}, { agentDir, ui: { notify: (...args) => malformedWarnings.push(args) } });
   assert.match(malformedWarnings.at(-1)[0], /Learner advisor setup failed:/);
   await malformedCommands.get('learner').handler('status', { agentDir });
-  assert.match(malformedMessages.at(-1).content, /Learner setup failed:/);
+  assert.match(malformedMessages.at(-1).content, /Learner command failed:/);
   writeFileSync(configurationPath(agentDir), previousConfiguration);
 
   writeFileSync(path.join(agentDir, 'WATCHDOG.yml'), verifierRoster);
@@ -424,7 +429,7 @@ try {
   assert.match(readFileSync(path.join(agentDir, 'WATCHDOG.yml'), 'utf8'), /# omp-verifier: advisor begin/);
   assert.ok(existsSync(configurationPath(agentDir)));
   await commands.get('learner').handler('', { agentDir });
-  assert.equal(messages.at(-1).content, `Version: v${version}\nAdvisor: off\nShared-guidance repository: owner/repository`);
+  assert.match(messages.at(-1).content, /Saved advisor: on\nManaged roster on disk: off/);
   await assert.rejects(() => ticketTool.execute('ticket-6', ticket('knowledge_base', 'Disabled filing'), undefined, undefined, { cwd: '/tmp/project' }), /disabled/);
 } finally {
   rmSync(agentDir, { recursive: true, force: true });

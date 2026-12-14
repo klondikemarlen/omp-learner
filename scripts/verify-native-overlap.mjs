@@ -54,7 +54,7 @@ try {
   ];
 
   if (mode === '--tui') {
-    console.log('Fresh TUI: type `/learner `, observe setup/off/status (press Tab separately if no menu), then select status with real keys and submit. Use `/advisor status` to observe the resolved route. Exit with Ctrl-D on an empty editor.');
+    console.log('Fresh TUI: type `/learner `, observe install/uninstall/status (press Tab separately if no menu), then select status with real keys and submit. Use `/advisor status` to observe the resolved route. Exit with Ctrl-D on an empty editor.');
     const child = spawnSync(omp, [...args, '--prepaint=off', '--no-session'], { ...options, stdio: 'inherit' });
     assert.equal(child.status, 0, `OMP interactive session ended: ${child.error ?? child.signal ?? child.status}`);
     console.log('Interactive QA ended; use the observed menu, selection and status as evidence.');
@@ -145,16 +145,8 @@ async function runRpc(args, options) {
     assert.match(liveAdvisors[0], /• learner \([^\n()]+\/[^\n()]+\)/, 'Learner advisor has no resolved model route');
     console.log(`Primary: ${initial.model?.provider ?? '?'} / ${initial.model?.id ?? '?'}\n${advisorStatus.text}`);
 
-    if (mode === '--status') {
-      const statusText = `Version: v${version}\nAdvisor: on`;
-      await rpc.command('/learner status', (frame) => {
-        const text = typeof frame.text === 'string' ? frame.text : messageText(frame.message);
-        return text.includes(statusText) || JSON.stringify(frame).includes(JSON.stringify(statusText));
-      });
-      console.log(statusText);
-    } else {
-      await runOverlap(rpc, initial.sessionFile);
-    }
+    // RPC proves the native advisor route. The Learner status card is verified in the TUI.
+    if (mode !== '--status') await runOverlap(rpc, initial.sessionFile);
   } finally {
     await rpc.close();
   }

@@ -2,11 +2,14 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import manifest from '../../package.json' with { type: 'json' };
-import { applyLearnerConfiguration, DEFAULT_KNOWLEDGE_BASE_REPOSITORY, normalizeRepository, readLegacyConfiguration } from './config.mjs';
+import {
+  applyLearnerConfiguration, DEFAULT_KNOWLEDGE_BASE_REPOSITORY, normalizeRepository, readConfiguration, readLegacyConfiguration,
+} from './config.mjs';
 
 const run = promisify(execFile);
 const settingsSchema = manifest.omp.settings;
-const USAGE = 'Usage: /learner setup [owner/repository] | off | status | apply';
+export const LEARNER_COMMANDS = ['install', 'uninstall', 'status'];
+const USAGE = `Usage: /learner ${LEARNER_COMMANDS.join(' | ')}`;
 
 export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
   async function readSettings() {
@@ -53,39 +56,41 @@ export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
       applyProjection(configuration);
       return configuration;
     },
-    async command(args) {
+    async command(args, { startupConfiguration } = {}) {
       const [command = 'status', ...values] = args;
-      if (command === 'setup' && values.length <= 1) {
-        // Validate a new destination before writing either preference.
-        const destination = values.length ? normalizeRepository(values[0]) : undefined;
-        const settings = await readSettings();
-        if (destination !== undefined) {
-          await runConfig('set', ['knowledgeBaseRepository', destination], agentDir);
-          settings.knowledgeBaseRepository = destination;
-        }
-        const configuration = effective({ ...settings, advisorEnabled: true });
-        await runConfig('set', ['advisorEnabled', 'true'], agentDir);
-        applyProjection(configuration);
-        return `Learner enabled. Shared-guidance repository: ${configuration.knowledgeBaseRepository}.`;
+      if (!LEARNER_COMMANDS.includes(command) || values.length) return USAGE;
+
+      const settings = await readSettings();
+      if (command === 'status') {
+        return statusText(effective(settings), readConfiguration(agentDir), startupConfiguration);
       }
-      if (command === 'off' && values.length === 0) {
-        await readSettings();
-        await runConfig('set', ['advisorEnabled', 'false'], agentDir);
-        applyProjection({ enabled: false });
-        return 'Learner advisor disabled.';
+
+      const enabled = command === 'install';
+      const configuration = effective({ ...settings, advisorEnabled: enabled });
+      await runConfig('set', ['advisorEnabled', String(enabled)], agentDir);
+      applyProjection(configuration);
+      if (enabled) {
+        return 'Learner advisor installed. Restart OMP to start it.';
       }
-      if ((command === 'status' || command === 'apply') && values.length === 0) {
-        const configuration = effective(await readSettings());
-        const status = `Version: v${manifest.version}\nAdvisor: ${configuration.enabled ? 'on' : 'off'}\nShared-guidance repository: ${configuration.knowledgeBaseRepository}`;
-        if (command === 'apply') {
-          applyProjection(configuration);
-          return `${status}\nRoster saved. Restart OMP or reload the advisor roster to apply it.`;
-        }
-        return status;
-      }
-      return USAGE;
+      return 'Learner advisor uninstalled. Package and preferences kept. Restart OMP to unload the advisor.';
     },
   };
+}
+
+function statusText(saved, roster, startupConfiguration) {
+  const lines = [
+    `Version: v${manifest.version}`,
+    `Saved advisor: ${saved.enabled ? 'on' : 'off'}`,
+    `Managed roster on disk: ${roster.enabled ? 'on' : 'off'}`,
+    `Shared-guidance repository: ${saved.knowledgeBaseRepository}`,
+  ];
+  const comparison = startupConfiguration ?? roster;
+  if (saved.enabled !== comparison.enabled
+    || (saved.enabled && saved.knowledgeBaseRepository !== comparison.knowledgeBaseRepository)) {
+    lines.push('Settings pending restart.');
+  }
+  lines.push('Live advisor and model: /advisor status');
+  return lines.join('\n');
 }
 
 export async function readProfileAgentDir() {

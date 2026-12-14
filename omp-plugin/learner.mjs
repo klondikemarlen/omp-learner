@@ -1,16 +1,15 @@
 import { createLearnerTicketTool } from './learner/ticket.mjs';
 import { readConfiguration, resolveAgentDir } from './learner/config.mjs';
-import { createLearnerPreferences } from './learner/preferences.mjs';
+import { createLearnerPreferences, LEARNER_COMMANDS } from './learner/preferences.mjs';
 import { createLearnerReportTool } from './learner/report.mjs';
 import { createLearnerRetirementTool } from './learner/retirement.mjs';
 import { registerLearnerOrigin } from './learner/origin.mjs';
 import { createLearnerSourceTool } from './learner/source.mjs';
 
-const COMMANDS = ['setup', 'off', 'status', 'apply'];
-
 export function registerLearnerPlugin(pi, { runConfig } = {}) {
   const preferences = (ctx) => createLearnerPreferences(agentDir(pi, ctx), runConfig);
   let ready = false;
+  let startupConfiguration;
   const activeAgentDir = (ctx) => {
     if (!ready) throw new Error('Learner settings have not been applied.');
     return agentDir(pi, ctx);
@@ -33,18 +32,19 @@ export function registerLearnerPlugin(pi, { runConfig } = {}) {
     handler: async (args, ctx) => {
       const tokens = (args.trim() || 'status').split(/\s+/);
       try {
-        const message = await preferences(ctx).command(tokens);
+        const message = await preferences(ctx).command(tokens, { startupConfiguration });
         const [command] = tokens;
         if (command !== 'status' && !message.startsWith('Usage:')) ready = true;
         return display(pi, message, command === 'status' ? 'learner-status' : 'learner');
       } catch (error) {
-        return display(pi, `Learner setup failed: ${error.message}`);
+        return display(pi, `Learner command failed: ${error.message}`);
       }
     },
   });
 
-  const reconcile = async (_event, ctx) => {
+  const reconcile = async (event, ctx) => {
     try {
+      if (event.type === 'session_start') startupConfiguration = readConfiguration(agentDir(pi, ctx));
       await preferences(ctx).apply();
       ready = true;
     } catch (error) {
@@ -58,7 +58,7 @@ export function registerLearnerPlugin(pi, { runConfig } = {}) {
 
 function completeCommand(argumentPrefix) {
   if (argumentPrefix.includes(' ')) return null;
-  return COMMANDS.filter((command) => command.startsWith(argumentPrefix.toLowerCase())).map((command) => ({ value: `${command} `, label: command }));
+  return LEARNER_COMMANDS.filter((command) => command.startsWith(argumentPrefix.toLowerCase())).map((command) => ({ value: `${command} `, label: command }));
 }
 
 function display(pi, content, customType = 'learner') {

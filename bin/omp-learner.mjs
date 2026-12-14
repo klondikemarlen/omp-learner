@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
-import { createLearnerPreferences, readProfileAgentDir } from '../omp-plugin/learner/preferences.mjs';
+import { createLearnerPreferences, LEARNER_COMMANDS, readProfileAgentDir } from '../omp-plugin/learner/preferences.mjs';
 
 const args = process.argv.slice(2);
 if (args[0] === '--help' || args[0] === '-h') {
-  console.log('Usage: node bin/omp-learner.mjs setup [owner/repository] | off | status | apply');
+  console.log(`Usage: omp-learner ${LEARNER_COMMANDS.join(' | ')}`);
 } else {
   try {
     const agentDir = await readProfileAgentDir();

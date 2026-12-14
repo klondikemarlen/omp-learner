@@ -36,7 +36,7 @@ const ticket = {
 
 try {
   configureLearner(agentDir);
-  const guidance = readFileSync(path.join(agentDir, 'learner', 'WATCHDOG.md'), 'utf8');
+  const guidance = readFileSync(new URL('../skills/learner-proposal/SKILL.md', import.meta.url), 'utf8');
   const examples = [...guidance.matchAll(/```js\n([\s\S]*?)\n```/g)].map((match) => match[1]);
   const generatedProgram = new vm.Script(`(async () => {\n${examples.join('\n')}\n})()`);
   const reporter = createLearnerReportTool({ z });

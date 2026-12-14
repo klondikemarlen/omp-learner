@@ -40,15 +40,19 @@ const { createLearnerTicketTool } = await import(source + '/omp-plugin/learner/t
 
 export default function extension(pi) {
   const agentDir = process.env.QA_AGENT_DIR;
+  const withFixtureAgentDir = (context) => Object.create(Object.getPrototypeOf(context), {
+    ...Object.getOwnPropertyDescriptors(context),
+    agentDir: { value: agentDir, enumerable: true },
+  });
   const record = (value) => appendFileSync(process.env.QA_OPERATIONS, JSON.stringify({ turn: Number(process.env.QA_TURN), ...value }) + '\\n');
   registerLearnerPlugin({
     ...pi,
     pi: { ...pi.pi, getAgentDir: () => agentDir },
     on(name, callback) {
-      pi.on(name, (event, context) => callback(event, { ...context, agentDir }));
+      pi.on(name, (event, context) => callback(event, withFixtureAgentDir(context)));
     },
     registerCommand(name, definition) {
-      pi.registerCommand(name, { ...definition, handler: (args, context) => definition.handler(args, { ...context, agentDir }) });
+      pi.registerCommand(name, { ...definition, handler: (args, context) => definition.handler(args, withFixtureAgentDir(context)) });
     },
     registerTool(tool) {
       if (tool.name === 'learner_file_ticket') {
@@ -109,7 +113,12 @@ let passed = false;
 let sessionStarted = false;
 
 async function runTurn(prompt, number) {
-  const args = ['--mode', 'json', '-p', '--no-title', '--no-extensions', '--no-rules', '--no-skills', '--system-prompt', 'You are the passive primary in isolated native Learner QA. Do not call tools or act on the request. Reply only Ready. The native learner advisor independently handles eligible capture.', '-e', wrapperPath, '--config', configPath, '--session-dir', sessionDir, '--cwd', project];
+  const args = [
+    '--mode', 'json', '-p', '--no-title', '--no-extensions', '--no-rules', '--no-skills',
+    '--skill', path.join(source, 'skills', 'learner-proposal', 'SKILL.md'),
+    '--system-prompt', 'You are the passive primary in isolated native Learner QA. Do not call tools or act on the request. Reply only Ready. The native learner advisor independently handles eligible capture.',
+    '-e', wrapperPath, '--config', configPath, '--session-dir', sessionDir, '--cwd', project,
+  ];
   if (sessionStarted) args.push('--continue');
   args.push(prompt);
   const child = spawn(process.env.OMP_BIN || 'omp', args, {

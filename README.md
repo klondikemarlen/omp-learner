@@ -80,7 +80,7 @@ An oversized field or generated issue body (maximum 65,536 characters) is reject
 
 ### Stock OMP Tool Grants
 
-The generated Learner roster grants `read`, `grep`, `glob`, `learn`, and `eval`. Stock OMP does not directly expose extension tools to named advisors; Learner first uses `print(await tool.learner_current_source({}))` through the built-in JavaScript runtime, then `print(await tool.learner_file_ticket(ticket))` for an eligible authorized action. The source view reads existing native session data; it creates no store or capture operation. `print` is the documented eval output helper; no `display` global is assumed. The ticket tool retains native write approval, validation, routing, deduplication, and redaction. After eligible actions, the same bridge calls `print(await tool.learner_report_operations({ records }))`; native notes relay only the formatter's rendered text. Machine consumers can read all supplied records from `details.records`. No OMP patch, new action pipeline, or replacement agent runtime is required.
+The generated Learner roster grants `read`, `grep`, `glob`, `learn`, and `eval`. Stock OMP does not directly expose extension tools to named advisors, so Learner uses the built-in JavaScript bridge to read the authoritative source. It prints only the structured source, not the duplicate text in the tool wrapper. The ticket tool retains native write approval, validation, routing, deduplication, and redaction. Native notes relay only the formatter's rendered ticket result; machine consumers can read the supplied records from `details.records`.
 
 Explicit user advisor overrides are preserved. An override must include `eval` to support ticket dispatch; disabled/unavailable JavaScript or a disabled ticket tool is an honest blocker for an otherwise eligible proposal. Do not bypass denial or silently change approval policies.
 
@@ -88,7 +88,7 @@ Explicit user advisor overrides are preserved. An override must include `eval` t
 
 ### Guidance lifecycle
 
-The default policy is maintained as [`omp-plugin/learner/WATCHDOG.md`](omp-plugin/learner/WATCHDOG.md), not embedded in JavaScript. The native roster still imports the managed `learner/WATCHDOG.md` in the active agent directory, keeping the rendered policy tied to its configuration and preserving other advisors' marked roster blocks.
+The native roster imports the managed `learner/WATCHDOG.md` in the active agent directory. The [default review policy](omp-plugin/learner/WATCHDOG.md) decides whether there is eligible learning before loading the packaged [proposal skill](skills/learner-proposal/SKILL.md). That skill covers lookup, writing, and reporting. An ordinary review does not need it. If the skill is unavailable, Learner does not file or store the candidate.
 
 To replace the policy, run `/learner setup`, then copy the packaged Markdown to `<agent-dir>/learner/WATCHDOG.override.md` and edit that file. The default override location is `~/.omp/agent/learner/WATCHDOG.override.md`; use the actual agent directory if OMP is configured differently. This is a **full replacement**, not an appended supplement: start with the packaged default if you want to retain its classification and safety guidance. `{{KNOWLEDGE_BASE_REPOSITORY}}` is replaced with the configured shared destination in either source; unrelated text is left literal. The override changes advisor instructions, not native tool approval or ticket-destination validation.
 

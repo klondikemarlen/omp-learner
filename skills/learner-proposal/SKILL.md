@@ -31,7 +31,14 @@ Before filing, read `issue://OWNER/REPO?state=open&limit=5` in the routed reposi
 
 Write a short outcome-focused title. Use `### Problem`, `### Proposed change`, and `### Done when`; add `### Scope limits` only for material exclusions or approval boundaries. State the reusable principle, an observable result, one concrete example, and meaningful limits. For recurring opportunities include the reusable inputs, result, completion and approval boundaries, and existing skills to reuse. A tentative filing request remains a proposed experiment with success criteria that establish a decision, not adoption.
 
-Use labeled evidence bullets: Source (short permitted excerpt with exact reviewed source ID in backticks), Observed behavior, Existing guidance, and Related proposals where relevant. Explain what each link establishes and what the bounded lookup did not establish. Do not include raw or paraphrased private project details or stock memory, unrelated history, invented links, or routing metadata in the prose.
+Pass `evidence` as one plain Markdown string with actual newline separators, not an array, JSON-encoded list, or code fence. Start with one `- Source:` bullet containing the exact reviewed `source.id` in backticks and a short permitted excerpt. Use this shape with the real source and observed facts:
+
+    - Source: `<reviewed source.id>` — “<short permitted excerpt>”
+    - Observed behavior: <evidenced failure or improvement>
+    - Existing guidance: <bounded coverage finding>
+    - Related proposals: <verified issue or bounded lookup result, when relevant>
+
+Explain what each link establishes and what the bounded lookup did not establish. Do not include raw or paraphrased private project details or stock memory, unrelated history, invented links, or routing metadata in the prose.
 
 For a verification proposal, check supplied-verifier metadata (`package.json` → `omp.verifications`, including check ID, entry and `pathTriggers` or scope). Prefer an existing applicable check over a duplicate, and name the specific integration gap. With `proposalType: 'verifier_check'`, put `candidateOwner`, `acceptedRule`, `classification` (`deterministic` or `agentic`), `goldCondition`, `passEvidence`, `failEvidence`, `blockedEvidence`, and `nonGoals` in their dedicated fields. Use contextual criteria for qualitative standards, not file counts or complexity thresholds. Use `reusable_check` for configured shared guidance, `project_check` for project-only rules, and `verifier` only for an evidenced discovery or runtime gap. Never generate or run a check.
 

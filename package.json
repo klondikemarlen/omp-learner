@@ -1,11 +1,14 @@
 {
   "name": "omp-learner",
-  "version": "3.0.3",
+  "version": "3.1.0",
   "description": "OMP advisor that identifies and classifies learning for shared guidance and supplied-verifier integration.",
   "type": "module",
+  "bin": {
+    "omp-learner": "./bin/omp-learner.mjs"
+  },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
-    "test": "node scripts/verify-learning-reports.mjs && node scripts/verify-learner.mjs && node scripts/verify-ticket-boundaries.mjs && node scripts/verify-eval-transport.mjs && node scripts/verify-source-window.mjs && node scripts/verify-guidance.test.mjs && node --test scripts/verify-review-origin.test.mjs scripts/verify-retirement.test.mjs"
+    "test": "node scripts/verify-learning-reports.mjs && node scripts/verify-learner.mjs && node scripts/verify-ticket-boundaries.mjs && node scripts/verify-eval-transport.mjs && node scripts/verify-source-window.mjs && node scripts/verify-guidance.test.mjs && node --test scripts/verify-review-origin.test.mjs scripts/verify-retirement.test.mjs scripts/verify-preferences.test.mjs"
   },
   "repository": {
     "type": "git",
@@ -13,13 +16,26 @@
   },
   "keywords": ["omp-plugin", "learner"],
   "files": [
+    "bin/",
     "omp-plugin/",
     "scripts/",
     "skills/"
   ],
   "omp": {
     "extensions": ["./omp-plugin/index.ts"],
-    "skills": ["./skills"]
+    "skills": ["./skills"],
+    "settings": {
+      "advisorEnabled": {
+        "type": "boolean",
+        "default": false,
+        "description": "Enable Learner's automatic final-yield reviews. Apply on a graceful OMP restart."
+      },
+      "knowledgeBaseRepository": {
+        "type": "string",
+        "default": "klondikemarlen/marlens-skills-rules-and-tools",
+        "description": "GitHub owner/repository for shared guidance proposals. Apply on a graceful OMP restart."
+      }
+    }
   },
   "pi": {
     "extensions": ["./omp-plugin/index.ts"],

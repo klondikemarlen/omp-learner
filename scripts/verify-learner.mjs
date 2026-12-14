@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 
+import { runFixtureConfig } from './learner-fixture-config.mjs';
+
 import { DEFAULT_KNOWLEDGE_BASE_REPOSITORY, configurationPath, configureLearner, disableLearner, readConfiguration } from '../omp-plugin/learner/config.mjs';
 import { createLearnerTicketTool } from '../omp-plugin/learner/ticket.mjs';
 import { registerLearnerPlugin } from '../omp-plugin/learner.mjs';
@@ -39,12 +41,12 @@ try {
   writeFileSync(path.join(agentDir, 'WATCHDOG.yml'), verifierRoster);
 
   const missingConfiguration = readConfiguration(path.join(agentDir, 'missing-agent'));
-  assert.deepEqual(missingConfiguration, { version: 6, enabled: false, knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY });
+  assert.deepEqual(missingConfiguration, { version: 7, enabled: false, knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY });
 
   const configured = configureLearner(agentDir);
   assert.equal(configured.configPath, configurationPath(agentDir));
   assert.equal(configured.knowledgeBaseRepository, DEFAULT_KNOWLEDGE_BASE_REPOSITORY);
-  assert.deepEqual(readConfiguration(agentDir), { version: 6, enabled: true, knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY });
+  assert.deepEqual(readConfiguration(agentDir), { version: 7, enabled: true, knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY });
   assert.equal(statSync(configurationPath(agentDir)).mode & 0o777, 0o600);
 
   writeFileSync(configurationPath(agentDir), JSON.stringify({
@@ -53,13 +55,13 @@ try {
     knowledgeBaseRepository: 'KLONDIKEMARLEN/OMP-CONFIG',
   }));
   assert.deepEqual(readConfiguration(agentDir), {
-    version: 6,
+    version: 7,
     enabled: false,
     knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY,
   });
   disableLearner(agentDir);
   assert.deepEqual(JSON.parse(readFileSync(configurationPath(agentDir), 'utf8')), {
-    version: 6,
+    version: 7,
     enabled: false,
     knowledgeBaseRepository: DEFAULT_KNOWLEDGE_BASE_REPOSITORY,
   });
@@ -70,13 +72,13 @@ try {
     knowledgeBaseRepository: 'owner/custom-repository',
   }));
   assert.deepEqual(readConfiguration(agentDir), {
-    version: 6,
+    version: 7,
     enabled: true,
     knowledgeBaseRepository: 'owner/custom-repository',
   });
   configureLearner(agentDir);
   assert.deepEqual(JSON.parse(readFileSync(configurationPath(agentDir), 'utf8')), {
-    version: 6,
+    version: 7,
     enabled: true,
     knowledgeBaseRepository: 'owner/custom-repository',
   });
@@ -367,12 +369,12 @@ try {
     on(name, callback) { events.set(name, callback); },
     sendMessage(message) { messages.push(message); },
   };
-  registerLearnerPlugin(pi);
+  registerLearnerPlugin(pi, { runConfig: runFixtureConfig });
   assert.equal(tools.get('learner_file_ticket').approval, 'write');
-  assert.deepEqual(commands.get('learner').getArgumentCompletions('').map((item) => item.label), ['setup', 'off', 'status']);
+  assert.deepEqual(commands.get('learner').getArgumentCompletions('').map((item) => item.label), ['setup', 'off', 'status', 'apply']);
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   await commands.get('learner').handler('status', { agentDir });
-  assert.equal(messages.at(-1).content, `Version: v${version}\nAdvisor: on`);
+  assert.equal(messages.at(-1).content, `Version: v${version}\nAdvisor: on\nShared-guidance repository: ${readConfiguration(agentDir).knowledgeBaseRepository}`);
 
   await commands.get('learner').handler('setup https://github.com/owner/repository.git', { agentDir });
   assert.equal(messages.at(-1).content, 'Learner enabled. Shared-guidance repository: owner/repository.');
@@ -399,22 +401,19 @@ try {
     registerTool(tool) { malformedTools.set(tool.name, tool); },
     on(name, callback) { malformedEvents.set(name, callback); },
     sendMessage(message) { malformedMessages.push(message); },
-  }));
+  }, { runConfig: runFixtureConfig }));
   assert.ok(malformedCommands.has('learner'));
   assert.ok(malformedTools.has('learner_file_ticket'));
   assert.ok(malformedEvents.has('session_start'));
   const malformedWarnings = [];
-  malformedEvents.get('session_start')({}, { agentDir, setTimeout: (callback) => callback(), ui: { notify: (...args) => malformedWarnings.push(args) } });
+  await malformedEvents.get('session_start')({}, { agentDir, ui: { notify: (...args) => malformedWarnings.push(args) } });
   assert.match(malformedWarnings.at(-1)[0], /Learner advisor setup failed:/);
   await malformedCommands.get('learner').handler('status', { agentDir });
   assert.match(malformedMessages.at(-1).content, /Learner setup failed:/);
   writeFileSync(configurationPath(agentDir), previousConfiguration);
 
-  const scheduled = [];
   writeFileSync(path.join(agentDir, 'WATCHDOG.yml'), verifierRoster);
-  events.get('session_start')({}, { agentDir, setTimeout: (callback) => scheduled.push(callback), ui: { notify: () => {} } });
-  assert.equal(scheduled.length, 1);
-  scheduled[0]();
+  await events.get('session_start')({}, { agentDir, ui: { notify: () => {} } });
   assert.match(readFileSync(path.join(agentDir, 'WATCHDOG.yml'), 'utf8'), /# omp-learner: begin/);
 
   writeFileSync(path.join(agentDir, 'learner', 'WATCHDOG.md'), 'user-owned notes');
@@ -425,7 +424,7 @@ try {
   assert.match(readFileSync(path.join(agentDir, 'WATCHDOG.yml'), 'utf8'), /# omp-verifier: advisor begin/);
   assert.ok(existsSync(configurationPath(agentDir)));
   await commands.get('learner').handler('', { agentDir });
-  assert.equal(messages.at(-1).content, `Version: v${version}\nAdvisor: off`);
+  assert.equal(messages.at(-1).content, `Version: v${version}\nAdvisor: off\nShared-guidance repository: owner/repository`);
   await assert.rejects(() => ticketTool.execute('ticket-6', ticket('knowledge_base', 'Disabled filing'), undefined, undefined, { cwd: '/tmp/project' }), /disabled/);
 } finally {
   rmSync(agentDir, { recursive: true, force: true });

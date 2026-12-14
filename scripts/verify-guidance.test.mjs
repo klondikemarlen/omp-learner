@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { runFixtureConfig } from './learner-fixture-config.mjs';
+
 import { configureLearner, disableLearner, readConfiguration } from '../omp-plugin/learner/config.mjs';
 import { registerLearnerPlugin } from '../omp-plugin/learner.mjs';
 
@@ -85,7 +87,7 @@ test('when Learner is disabled and re-enabled, the user override and unrelated r
   assert.match(readFileSync(rosterPath, 'utf8'), /- name: verifier\n {4}enabled: true/);
 });
 
-test('when an enabled session starts after an override edit, the advisor receives the edited policy', (t) => {
+test('when an enabled session starts after an override edit, the advisor receives the edited policy', async (t) => {
   // Arrange
   const agentDir = mkdtempSync(path.join(os.tmpdir(), 'learner-guidance-session-'));
   t.after(() => rmSync(agentDir, { recursive: true, force: true }));
@@ -97,11 +99,11 @@ test('when an enabled session starts after an override edit, the advisor receive
     pi: { getAgentDir: () => agentDir },
     registerCommand() {},
     on(name, callback) { events.set(name, callback); },
-  });
+  }, { runConfig: runFixtureConfig });
   writeFileSync(overridePath, '# Edited custom policy\nDestination: {{KNOWLEDGE_BASE_REPOSITORY}}\n');
 
   // Act
-  events.get('session_start')({}, { agentDir, setTimeout: (callback) => callback() });
+  await events.get('session_start')({}, { agentDir });
 
   // Assert
   assert.match(
@@ -110,7 +112,7 @@ test('when an enabled session starts after an override edit, the advisor receive
   );
 });
 
-test('when a disabled session starts, the override does not re-enable Learner or recreate managed guidance', (t) => {
+test('when a disabled session starts, the override does not re-enable Learner or recreate managed guidance', async (t) => {
   // Arrange
   const agentDir = mkdtempSync(path.join(os.tmpdir(), 'learner-guidance-disabled-session-'));
   t.after(() => rmSync(agentDir, { recursive: true, force: true }));
@@ -123,10 +125,10 @@ test('when a disabled session starts, the override does not re-enable Learner or
     pi: { getAgentDir: () => agentDir },
     registerCommand() {},
     on(name, callback) { events.set(name, callback); },
-  });
+  }, { runConfig: runFixtureConfig });
 
   // Act
-  events.get('session_start')({}, { agentDir, setTimeout: (callback) => callback() });
+  await events.get('session_start')({}, { agentDir });
 
   // Assert
   assert.equal(readConfiguration(agentDir).enabled, false);

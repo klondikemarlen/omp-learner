@@ -37,6 +37,7 @@ writeFileSync(path.join(wrapperPath), `import { appendFileSync } from 'node:fs';
 const source = process.env.QA_PACKAGE_DIR;
 const { registerLearnerPlugin } = await import(source + '/omp-plugin/learner.mjs');
 const { createLearnerTicketTool } = await import(source + '/omp-plugin/learner/ticket.mjs');
+const { runFixtureConfig } = await import(source + '/scripts/learner-fixture-config.mjs');
 
 export default function extension(pi) {
   const agentDir = process.env.QA_AGENT_DIR;
@@ -82,7 +83,7 @@ export default function extension(pi) {
         },
       });
     },
-  });
+  }, { runConfig: runFixtureConfig });
 }
 `);
 

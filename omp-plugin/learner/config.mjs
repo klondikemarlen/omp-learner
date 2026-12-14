@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 
-const CONFIG_VERSION = 6;
+const CONFIG_VERSION = 7;
 export const LEARNER_REPOSITORY = 'klondikemarlen/omp-learner';
 export const DEFAULT_KNOWLEDGE_BASE_REPOSITORY = 'klondikemarlen/marlens-skills-rules-and-tools';
 const LEARNER_DIR = 'learner';
@@ -35,7 +35,8 @@ export function readConfiguration(agentDir) {
   }
 
   const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
-  const storedKnowledgeBaseRepository = migrateKnowledgeBaseRepository(normalizeRepository(parsed.knowledgeBaseRepository));
+  const repository = normalizeRepository(parsed.knowledgeBaseRepository);
+  const storedKnowledgeBaseRepository = parsed.version === CONFIG_VERSION ? repository : migrateKnowledgeBaseRepository(repository);
   return {
     version: CONFIG_VERSION,
     enabled: Boolean(parsed.enabled),
@@ -43,13 +44,39 @@ export function readConfiguration(agentDir) {
   };
 }
 
+export function readLegacyConfiguration(agentDir) {
+  const filePath = configurationPath(agentDir);
+  if (!existsSync(filePath)) return null;
+
+  const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+  if (parsed.version >= CONFIG_VERSION) return null;
+
+  return {
+    enabled: Boolean(parsed.enabled),
+    knowledgeBaseRepository: migrateKnowledgeBaseRepository(normalizeRepository(parsed.knowledgeBaseRepository)),
+  };
+}
+
 export function configureLearner(agentDir, { knowledgeBaseRepository } = {}) {
   const configuration = readConfiguration(agentDir);
+  return applyLearnerConfiguration(agentDir, {
+    enabled: true,
+    knowledgeBaseRepository: knowledgeBaseRepository ?? configuration.knowledgeBaseRepository,
+  });
+}
+
+export function applyLearnerConfiguration(agentDir, { enabled, knowledgeBaseRepository }) {
   const nextConfiguration = {
     version: CONFIG_VERSION,
-    enabled: true,
-    knowledgeBaseRepository: migrateKnowledgeBaseRepository(normalizeRepository(knowledgeBaseRepository ?? configuration.knowledgeBaseRepository)),
+    enabled,
+    knowledgeBaseRepository: normalizeRepository(knowledgeBaseRepository),
   };
+  if (!enabled) {
+    writeConfiguration(agentDir, nextConfiguration);
+    removeLearnerAdvisor(agentDir);
+    return nextConfiguration;
+  }
+
   const instructionsPath = path.join(agentDir, LEARNER_DIR, WATCHDOG_INSTRUCTIONS_FILE);
   const watchdogPath = path.join(agentDir, WATCHDOG_FILE);
   const currentWatchdog = existsSync(watchdogPath) ? readFileSync(watchdogPath, 'utf8') : '';
@@ -131,7 +158,11 @@ function learnerInstructions(agentDir, knowledgeBaseRepository) {
 }
 
 function writeConfiguration(agentDir, configuration) {
-  writeText(configurationPath(agentDir), `${JSON.stringify(configuration, null, 2)}\n`, 0o600);
+  const filePath = configurationPath(agentDir);
+  const target = `${JSON.stringify(configuration, null, 2)}\n`;
+  if (!existsSync(filePath) || readFileSync(filePath, 'utf8') !== target) {
+    writeText(filePath, target, 0o600);
+  }
 }
 
 function writeText(filePath, content, mode) {

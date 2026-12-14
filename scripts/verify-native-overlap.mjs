@@ -8,8 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const mode = process.argv[2] ?? '--overlap';
-assert.ok(process.argv.length <= 3 && ['--overlap', '--status', '--tui'].includes(mode),
-  'Usage: [QA_PACKAGE_DIR=/path/to/package] node scripts/verify-native-overlap.mjs [--overlap|--status|--tui]');
+assert.ok(process.argv.length <= 3 && ['--overlap', '--resume', '--status', '--tui'].includes(mode),
+  'Usage: [QA_PACKAGE_DIR=/path/to/package] node scripts/verify-native-overlap.mjs [--overlap|--resume|--status|--tui]');
 if (mode === '--tui') assert.ok(process.stdin.isTTY && process.stdout.isTTY, '--tui needs a real terminal');
 
 const correction = 'Correction A [OVERLAP-A]: Adopt as a reusable shared testing convention: when enforcing a maximum retry limit, tests must assert both the exact last allowed attempt and that the next attempt is not invoked. An assertion only on eventual failure missed an extra call in this synthetic example. Please file one review proposal for the missing convention; do not implement or store memory.';
@@ -58,6 +58,8 @@ try {
     const child = spawnSync(omp, [...args, '--prepaint=off', '--no-session'], { ...options, stdio: 'inherit' });
     assert.equal(child.status, 0, `OMP interactive session ended: ${child.error ?? child.signal ?? child.status}`);
     console.log('Interactive QA ended; use the observed menu, selection and status as evidence.');
+  } else if (mode === '--resume') {
+    await verifyResume([...args, '--mode', 'rpc'], options);
   } else {
     await runRpc([...args, '--mode', 'rpc'], options);
   }
@@ -155,6 +157,55 @@ async function runRpc(args, options) {
     }
   } finally {
     await rpc.close();
+  }
+}
+
+async function verifyResume(args, options) {
+  const operations = () => readJsonLines(operationsPath);
+  const sourceResult = ({ kind, name }) => kind === 'tool-result' && name === 'learner_current_source';
+  const started = startRpc(args, options);
+  let sessionFile;
+  let previousId;
+  try {
+    await started.waitFor('original OMP readiness', () => started.event('ready'));
+    await started.send('negotiate_protocol', 'protocol', { protocolVersion: 2 });
+    ({ sessionFile } = await started.send('get_state', 'original'));
+    await started.send('prompt', 'previous', { message: ordinaryPrompt });
+    await started.settlePrompt('previous');
+    const previous = await started.waitFor('original Learner source', () => operations().find(sourceResult));
+    previousId = previous.details.source?.id;
+    assert.ok(previousId, 'The original prompt must bind before the restart');
+    await started.waitFor('original Learner yield', () => started.event('advisor_yielded', ({ receivedAt }) => receivedAt >= previous.at));
+  } finally {
+    await started.close();
+  }
+
+  const resumed = startRpc([...args, '--resume', sessionFile], options);
+  try {
+    await resumed.waitFor('resumed OMP readiness', () => resumed.event('ready'));
+    await resumed.send('negotiate_protocol', 'protocol', { protocolVersion: 2 });
+    assert.equal((await resumed.send('get_state', 'resumed')).sessionFile, sessionFile);
+    await resumed.send('prompt', 'current', { message: correction });
+    await resumed.settlePrompt('current');
+    const { entries, leafId } = await resumed.send('get_entries', 'current-branch');
+    const current = readBranch(entries, leafId).find(({ message }) => message?.role === 'user' && messageText(message) === correction);
+    assert.ok(current?.id);
+    const receipt = await resumed.waitFor('resumed ticket receipt', () => operations().find(({ kind, name }) =>
+      kind === 'tool-result' && name === 'learner_file_ticket'));
+    await resumed.waitFor('resumed Learner yield', () => resumed.event('advisor_yielded', ({ receivedAt }) => receivedAt >= receipt.at));
+    const actions = operations();
+    assert.deepEqual(actions.filter(sourceResult).at(-1).details.source, { id: current.id, text: correction });
+    const ticket = actions.find(({ kind, name }) => kind === 'tool-start' && name === 'learner_file_ticket');
+    assert.ok(ticket.params.evidence.includes(`\`${current.id}\``));
+    assert.ok(!ticket.params.evidence.includes(`\`${previousId}\``));
+    assert.deepEqual(receipt.details, { created: true, url: issueUrl });
+    assert.deepEqual(actions.filter(({ kind }) => kind === 'github').map(({ operation }) => operation), ['list', 'create']);
+    const journal = path.join(sessionFile.replace(/\.jsonl$/, ''), '__advisor.learner.jsonl');
+    assert.ok(advisorCycles(readJsonLines(journal)).some(({ update }) =>
+      update.includes(correction) && update.includes(ordinaryPrompt)), 'The successful review must exercise replayed history');
+    console.log(`PASS: after restart, correction ${current.id} produced one validated receipt; replayed prompt ${previousId} was not cited.`);
+  } finally {
+    await resumed.close();
   }
 }
 

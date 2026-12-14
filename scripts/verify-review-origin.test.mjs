@@ -302,6 +302,78 @@ test('coalesced, unminted, replayed and malformed native updates cannot authoriz
   assert.deepEqual(fixture.github, []);
 });
 
+test('when a conversation resumes, the new correction keeps its own source and stock learning', async (t) => {
+  // Arrange
+  const fixture = reviewFixture(t);
+  const historical = fixture.prepare();
+  fixture.append(user('previous'));
+  fixture.storeMarker('previous-marker', historical);
+  recordLearn(fixture, 'previous-learn', 'Old lesson');
+  fixture.emit('session_start');
+
+  const fresh = fixture.prepare();
+  fixture.append(user('resumed'));
+  fixture.storeMarker('resumed-marker', fresh);
+  recordLearn(fixture, 'fresh-learn', 'New lesson');
+  fixture.startEval('resumed-review');
+  fixture.writeUpdate(heading(), markerChunk(historical), userChunk(`**user**:\n${IDEMPOTENT_PROMPT}\n`),
+    markerChunk(fresh), evalRow('resumed-review'));
+
+  // Act
+  const snapshot = await fixture.read();
+
+  // Assert
+  assert.deepEqual(snapshot.source, { id: 'resumed', text: IDEMPOTENT_PROMPT });
+  assert.deepEqual(snapshot.stockLearnings, [{ memory: 'New lesson', callId: 'fresh-learn', context: 'private' }]);
+  await assert.rejects(fixture.file('- Source (`previous`): replayed correction'), INVALID_SOURCE);
+  const ticket = await fixture.file('- Source (`resumed`): current correction');
+  assert.deepEqual(ticket.details, { created: true, url: ISSUE_URL });
+});
+
+test('when two live prompts share an update, neither can authorize a proposal', async (t) => {
+  // Arrange
+  const fixture = reviewFixture(t);
+  const first = fixture.prepare();
+  fixture.append(user('first'));
+  fixture.storeMarker('first-marker', first);
+  const second = fixture.prepare();
+  fixture.append(user('second'));
+  fixture.storeMarker('second-marker', second);
+  fixture.startEval('coalesced');
+  fixture.writeUpdate(heading(), markerChunk(first), userChunk(`**user**:\n${IDEMPOTENT_PROMPT}\n`),
+    markerChunk(second), evalRow('coalesced'));
+
+  // Act
+  const snapshot = await fixture.read();
+
+  // Assert
+  assert.equal(snapshot.source, null);
+  await assert.rejects(fixture.file('- Source (`second`): coalesced correction'), INVALID_SOURCE);
+});
+
+test('when a replayed marker belongs to another branch, the new correction cannot authorize a proposal', async (t) => {
+  // Arrange
+  const fixture = reviewFixture(t);
+  const other = fixture.prepare();
+  fixture.append(user('other'));
+  fixture.storeMarker('other-marker', other);
+  fixture.setLeaf('root');
+  fixture.emit('session_switch');
+  const fresh = fixture.prepare();
+  fixture.append(user('active'));
+  fixture.storeMarker('active-marker', fresh);
+  fixture.startEval('foreign-replay');
+  fixture.writeUpdate(heading(), markerChunk(other), userChunk(`**user**:\n${IDEMPOTENT_PROMPT}\n`),
+    markerChunk(fresh), evalRow('foreign-replay'));
+
+  // Act
+  const snapshot = await fixture.read();
+
+  // Assert
+  assert.equal(snapshot.source, null);
+  await assert.rejects(fixture.file('- Source (`active`): unverified replay'), INVALID_SOURCE);
+});
+
 test('expired markers cannot be resurrected from persisted history', async (t) => {
   const fixture = reviewFixture(t);
   const marker = fixture.prepare();

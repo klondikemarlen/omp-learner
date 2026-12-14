@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+import { createLearnerPreferences } from '../omp-plugin/learner/preferences.mjs';
+
+function createProfile(t, initialSettings = {}) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'learner-preferences-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const settings = { ...initialSettings };
+  const runConfig = (action, [key, value]) => {
+    if (action === 'list') return JSON.stringify({ settings });
+
+    assert.equal(action, 'set');
+    settings[key] = key === 'advisorEnabled' ? value === 'true' : value;
+  };
+  return { dir, settings, preferences: createLearnerPreferences(dir, runConfig) };
+}
+
+test('imports a missing legacy destination without replacing the native advisor switch', async (t) => {
+  const { dir, settings, preferences } = createProfile(t, { advisorEnabled: false });
+  const learnerDir = path.join(dir, 'learner');
+  mkdirSync(learnerDir);
+  writeFileSync(path.join(learnerDir, 'config.json'), JSON.stringify({
+    version: 6,
+    enabled: true,
+    knowledgeBaseRepository: 'owner/legacy',
+  }));
+
+  await preferences.apply();
+
+  assert.deepEqual(settings, { advisorEnabled: false, knowledgeBaseRepository: 'owner/legacy' });
+});
+
+test('reflects a change from native settings in the generated advisor roster and guidance', async (t) => {
+  const { dir, settings, preferences } = createProfile(t, { advisorEnabled: true, knowledgeBaseRepository: 'owner/old' });
+  await preferences.apply();
+  settings.knowledgeBaseRepository = 'owner/new';
+
+  await preferences.command(['apply']);
+
+  assert.match(readFileSync(path.join(dir, 'learner', 'WATCHDOG.md'), 'utf8'), /Configured shared knowledge base: owner\/new/);
+});
+
+test('rejects an invalid slash destination without changing either native preference', async (t) => {
+  const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'owner/current' });
+
+  await assert.rejects(preferences.command(['setup', 'invalid']), /GitHub owner\/repository/);
+
+  assert.deepEqual(settings, { advisorEnabled: false, knowledgeBaseRepository: 'owner/current' });
+});

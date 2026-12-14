@@ -104,9 +104,12 @@ Do not edit the managed `learner/WATCHDOG.md`: it is regenerated and marked as o
 /learner setup [owner/repository]
 /learner off
 /learner status
+/learner apply
 ```
 
-`/learner` and `/learner status` leave a **Learner Status** card in the conversation with the loaded plugin version and the configured advisor state. There is no panel to dismiss.
+In OMP, open **Settings → Plugins → omp-learner** to change `advisorEnabled` or `knowledgeBaseRepository`. OMP's existing **Enabled** switch controls whether the package loads; it is separate from automatic Learner review. Learner's preferences are profile-wide. A previous Learner configuration is imported on first use without overwriting an already-saved native preference.
+
+`/learner` and `/learner status` show the loaded plugin version and saved advisor state and destination. These are not a live `/advisor status` check. A graceful restart from the settings session applies its edits. To apply saved settings without restarting, run `/learner apply` to regenerate the roster, then `/advisor off` and `/advisor on` to reload it. The installed Node entry point, `node bin/omp-learner.mjs status|setup|off|apply` from the package directory, uses the same OMP preferences.
 
 `/learner setup` enables the ticket-first advisor and keeps the current shared destination. Use `/learner setup your-account/knowledge-base` or an HTTPS GitHub repository URL to select your own knowledge base; both shared-guidance and reusable-verifier proposals use it. The default remains `klondikemarlen/marlens-skills-rules-and-tools`. Configuration selects the destination but does not bypass native write approval. `/learner off` removes only Learner's marked entry and preserves verifier configuration and user-owned Learner notes.
 
@@ -122,7 +125,7 @@ omp plugin install github:klondikemarlen/omp-learner --force
 omp plugin list --json
 ```
 
-Confirm the listing contains an enabled `omp-learner` entry with `./omp-plugin/index.ts` and the released package version, then restart OMP. In a fresh session, run `/learner status` and inspect `/advisor status` for a resolved Learner model; exercise command autocomplete and readable reporting.
+Confirm the listing contains an enabled `omp-learner` entry with `./omp-plugin/index.ts` and the released package version, then restart OMP. In a fresh session, run `/learner status` and inspect `/advisor status` for a resolved Learner model; exercise command autocomplete and readable reporting. OMP uninstall removes native preferences. If you deliberately uninstall for release testing rather than upgrading in place, save the two effective Learner preferences and restore them through OMP's plugin settings before applying the roster.
 
 For development, run `npm ci`, then `npm run lint` and `npm test`. ESLint checks maintained JavaScript modules and the TypeScript extension entrypoint with the recommended language rules; warnings fail the non-fixing lint command. CI runs the same commands. Linting is separate from the opt-in live-model QA below.
 

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 const { QA_AGENT_DIR: agentDir, QA_NATIVE_MODE: mode, QA_PACKAGE_DIR: packageDir, QA_RUN_DIR: runDir } = process.env;
 const entry = pathToFileURL(path.join(packageDir, 'omp-plugin', 'learner.mjs'));
 const { registerLearnerPlugin } = await import(entry);
+const { runFixtureConfig } = await import(pathToFileURL(path.join(packageDir, 'scripts', 'learner-fixture-config.mjs')));
 
 export default function nativeOverlapExtension(pi) {
   const record = (kind, details = {}) => {
@@ -50,7 +51,7 @@ export default function nativeOverlapExtension(pi) {
         },
       });
     },
-  });
+  }, { runConfig: runFixtureConfig });
 }
 
 function withFixtureAgentDir(context) {

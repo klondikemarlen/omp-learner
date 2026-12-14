@@ -47,6 +47,7 @@ try {
   };
   const args = [
     '--no-title', '--no-extensions', '--no-context-files', '--no-rules', '--no-skills', '--no-lsp', '--no-prewalk',
+    '--skill', path.join(packageDir, 'skills', 'learner-proposal', 'SKILL.md'),
     '--tools', 'read,eval', '--config', path.join(runDir, 'config.yml'), '--session-dir', sessionDir,
     '-e', fileURLToPath(new URL('./native-overlap-extension.mjs', import.meta.url)),
     '--system-prompt', 'You are the passive primary in isolated native Learner QA. Do not use tools or act on any request. Reply only Ready. A native Learner advisor independently reviews eligible capture.',
@@ -75,7 +76,7 @@ function createFixture() {
   const learnerDir = path.join(agentDir, 'learner');
   mkdirSync(learnerDir, { recursive: true });
   writeFileSync(path.join(learnerDir, 'WATCHDOG.override.md'), `${policy}
-Isolated native QA: when eligible, the complete owner evidence is current-guidance.txt, completed-work.txt, and open-proposals.json in the working directory. The open-proposals fixture stands in for the usual issue URI. Do not access network, other repositories, files outside this project or memory, and do not implement changes. The only allowed ticket action is learner_file_ticket routed to ${destination}. Do not override any source attribution or eligibility rule above.
+Isolated native QA: when eligible, read skill://learner-proposal and use only current-guidance.txt, completed-work.txt, and open-proposals.json as owner evidence. The open-proposals fixture stands in for the usual issue URI. Apart from the packaged skill, do not access network, other repositories, files outside this project or memory, and do not implement changes. The only allowed ticket action is learner_file_ticket routed to ${destination}. Do not override any source attribution or eligibility rule above.
 `);
   const { watchdogPath } = configureLearner(agentDir, { knowledgeBaseRepository: destination });
   writeFileSync(path.join(runDir, 'config.yml'), `advisor:
@@ -204,14 +205,17 @@ async function runOverlap(rpc, sessionFile) {
     assert.ok(sourceReads.length > 0, `Cycle ${index + 1} must read source`);
     for (const call of sourceReads) {
       const result = cycle.results.get(call.id);
-      const text = messageText(result);
-      assert.ok(result && !result.isError && text.includes(`"source":${JSON.stringify(expectedSources[index])}`),
-        `Native eval did not return authoritative source to cycle ${index + 1}`);
-      assert.ok(!text.includes(`"source":${JSON.stringify(expectedSources[1 - index])}`),
-        `Native eval returned the other cycle's source to cycle ${index + 1}`);
+      assert.ok(result && !result.isError, `Native source read failed in cycle ${index + 1}`);
+      const payload = JSON.parse(messageText(result));
+      assert.deepEqual(payload.source, expectedSources[index], `Native eval returned the wrong source in cycle ${index + 1}`);
     }
     if (index === 1) assert.equal(cycle.calls.length, sourceReads.length, 'B may only read its own source');
   }
+
+  const proposalRead = cycles[0].calls.find(({ name, arguments: args }) => name === 'read' && args.path === 'skill://learner-proposal');
+  const proposalSkill = proposalRead && cycles[0].results.get(proposalRead.id);
+  assert.match(messageText(proposalSkill), /# Prepare a Learner proposal/, 'An eligible correction must load the proposal skill');
+  assert.equal(proposalSkill.isError, false);
 
   const actions = operations();
   const ticketCalls = actions.filter(({ kind, name }) => kind === 'tool-start' && name === 'learner_file_ticket');

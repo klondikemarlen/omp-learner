@@ -123,6 +123,7 @@ let passed = false;
 async function runTurn(scenario, paths, prompt, number, continued) {
   const args = [
     '--mode', 'json', '-p', '--no-title', '--no-extensions', '--no-rules', '--no-skills',
+    '--skill', path.join(source, 'skills', 'learner-proposal', 'SKILL.md'),
     '--system-prompt', 'You are the passive primary in isolated native Learner QA. Do not call tools or act on the request. Reply only Ready. The native learner advisor independently handles eligible capture.',
     '-e', wrapperPath, '--config', configPath, '--session-dir', paths.sessionDir, '--cwd', paths.project,
   ];

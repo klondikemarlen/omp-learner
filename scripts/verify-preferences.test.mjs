@@ -44,7 +44,7 @@ test('when the native destination changes, applying settings refreshes Learner g
   settings.knowledgeBaseRepository = 'owner/new';
 
   // Act
-  await preferences.command(['apply']);
+  await preferences.apply();
 
   // Assert
   assert.match(readFileSync(path.join(dir, 'learner', 'WATCHDOG.md'), 'utf8'), /Configured shared knowledge base: owner\/new/);
@@ -69,26 +69,46 @@ test('when applying disabled native settings, Learner preserves the invalid dest
   const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'invalid' });
 
   // Act
-  await preferences.command(['apply']);
+  await preferences.apply();
 
   // Assert
   assert.deepEqual(settings, { advisorEnabled: false, knowledgeBaseRepository: 'invalid' });
 });
 
-test('when enabling with an invalid saved destination, setup leaves the advisor off', async (t) => {
+test('when installing with an invalid saved destination, the advisor stays off', async (t) => {
   // Arrange
   const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'invalid' });
 
   // Act / Assert
-  await assert.rejects(preferences.command(['setup']), /GitHub owner\/repository/);
+  await assert.rejects(preferences.command(['install']), /GitHub owner\/repository/);
   assert.equal(settings.advisorEnabled, false);
 });
 
-test('when setup receives an invalid destination, it preserves both native preferences', async (t) => {
+test('when uninstalling, the saved destination and custom guidance remain available to install again', async (t) => {
   // Arrange
-  const { settings, preferences } = createProfile(t, { advisorEnabled: false, knowledgeBaseRepository: 'owner/current' });
+  const { dir, settings, preferences } = createProfile(t, { advisorEnabled: true, knowledgeBaseRepository: 'owner/current' });
+  await preferences.apply();
+  const override = path.join(dir, 'learner', 'WATCHDOG.override.md');
+  writeFileSync(override, 'Custom guidance.');
 
-  // Act / Assert
-  await assert.rejects(preferences.command(['setup', 'invalid']), /GitHub owner\/repository/);
+  // Act
+  await preferences.command(['uninstall']);
+
+  // Assert
   assert.deepEqual(settings, { advisorEnabled: false, knowledgeBaseRepository: 'owner/current' });
+  assert.doesNotMatch(readFileSync(path.join(dir, 'WATCHDOG.yml'), 'utf8'), /^\s*- name: learner$/m);
+  assert.equal(readFileSync(override, 'utf8'), 'Custom guidance.');
+});
+
+test('when settings change after startup, status distinguishes the pending destination from the roster', async (t) => {
+  // Arrange
+  const { preferences, settings } = createProfile(t, { advisorEnabled: true, knowledgeBaseRepository: 'owner/previous' });
+  const startupConfiguration = await preferences.apply();
+  settings.knowledgeBaseRepository = 'owner/next';
+
+  // Act
+  const status = await preferences.command(['status'], { startupConfiguration });
+
+  // Assert
+  assert.match(status, /Shared-guidance repository: owner\/next\nSettings pending restart\./);
 });

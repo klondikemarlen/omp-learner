@@ -90,28 +90,25 @@ Explicit user advisor overrides are preserved. An override must include `eval` t
 
 The native roster imports the managed `learner/WATCHDOG.md` in the active agent directory. The [default review policy](omp-plugin/learner/WATCHDOG.md) decides whether there is eligible learning before loading the packaged [proposal skill](skills/learner-proposal/SKILL.md). That skill covers lookup, writing, and reporting. An ordinary review does not need it. If the skill is unavailable, Learner does not file or store the candidate.
 
-To replace the policy, run `/learner setup`, then copy the packaged Markdown to `<agent-dir>/learner/WATCHDOG.override.md` and edit that file. The default override location is `~/.omp/agent/learner/WATCHDOG.override.md`; use the actual agent directory if OMP is configured differently. This is a **full replacement**, not an appended supplement: start with the packaged default if you want to retain its classification and safety guidance. `{{KNOWLEDGE_BASE_REPOSITORY}}` is replaced with the configured shared destination in either source; unrelated text is left literal. The override changes advisor instructions, not native tool approval or ticket-destination validation.
+To replace the policy, copy the packaged Markdown to `<agent-dir>/learner/WATCHDOG.override.md` and edit that file. The default override location is `~/.omp/agent/learner/WATCHDOG.override.md`; use the actual agent directory if OMP is configured differently. This is a full replacement, not a supplement. `{{KNOWLEDGE_BASE_REPOSITORY}}` is replaced with the configured shared destination. The override does not change native tool approval or destination validation.
 
-Run `/learner setup` again to render edits, then start a fresh OMP session to consume them. Enabled-session reconciliation also renders the selected source. Setup, reinstall, off, and re-enablement never overwrite or remove `WATCHDOG.override.md`. Removing that file restores the current packaged default on the next setup/reconciliation; an empty file intentionally supplies an empty policy. An override read error is surfaced rather than silently falling back to the default.
-
-If generated guidance stays stale after reinstalling, run `/learner setup` **without a repository argument**, then restart OMP. This re-renders the installed default or preserved override without changing the configured destination. In OMP 18.13.3, [`/reload-plugins`](https://github.com/can1357/oh-my-pi/blob/v18.13.3/packages/coding-agent/src/slash-commands/builtin-marketplace.ts#L24-L40) refreshes plugin-related discovery and MCP state, but does not rerun extension factories or `session_start`: its success message does not prove Learner's generated guidance refreshed.
-
-Do not edit the managed `learner/WATCHDOG.md`: it is regenerated and marked as output. `/learner off` removes Learner's marked roster entry and recognizable generated output, retains disabled configuration and the override, and preserves unrelated agent configuration and unrecognized user-owned notes.
+Restart OMP gracefully after editing the override. If generated guidance stays stale, run `/learner install` to render it before restarting. Removing the override restores the packaged default; an empty override supplies an empty policy. Learner reports unreadable overrides instead of silently falling back. Do not edit the generated `learner/WATCHDOG.md`.
 
 ## Commands
 
 ```text
-/learner setup [owner/repository]
-/learner off
+/learner install
+/learner uninstall
 /learner status
-/learner apply
 ```
 
 In OMP, open **Settings → Plugins → omp-learner** to change `advisorEnabled` or `knowledgeBaseRepository`. OMP's existing **Enabled** switch controls whether the package loads; it is separate from automatic Learner review. Learner's preferences are profile-wide. A previous Learner configuration is imported on first use without overwriting an already-saved native preference.
 
-`/learner` and `/learner status` show the loaded plugin version and saved advisor state and destination. These are not a live `/advisor status` check. A graceful restart from the settings session applies its edits. To apply saved settings without restarting, run `/learner apply` to regenerate the roster, then `/advisor off` and `/advisor on` to reload it. The installed Node entry point, `node bin/omp-learner.mjs status|setup|off|apply` from the package directory, uses the same OMP preferences.
+`/learner install` enables Learner using its saved repository. `/learner uninstall` disables it and removes only Learner's managed advisor entry and generated guidance. It keeps the plugin package, repository preference, custom guidance, and unrelated advisors. Use OMP's package manager, not these commands, to remove the package.
 
-`/learner setup` enables the ticket-first advisor and keeps the current shared destination. Use `/learner setup your-account/knowledge-base` or an HTTPS GitHub repository URL to select your own knowledge base; both shared-guidance and reusable-verifier proposals use it. The default remains `klondikemarlen/marlens-skills-rules-and-tools`. Configuration selects the destination but does not bypass native write approval. `/learner off` removes only Learner's marked entry and preserves verifier configuration and user-owned Learner notes.
+`/learner status` reports the loaded plugin version, saved preferences, and managed roster on disk. For the live advisor and its model, use `/advisor status`. Restart OMP gracefully after command or Settings changes. The shell entry point, `node bin/omp-learner.mjs install|uninstall|status` from the package directory, uses the same preferences.
+
+Set `knowledgeBaseRepository` in the plugin panel using `owner/repository` or an HTTPS GitHub repository URL. Both shared-guidance and reusable-verifier proposals use it. The default is `klondikemarlen/marlens-skills-rules-and-tools`. GitHub writes still require native approval.
 
 Learner reviews at final yield and omits the primary agent's private reasoning to reduce review input. It still receives visible messages and tool activity and reads the authoritative user prompt before deciding whether to act. Other advisors are unaffected.
 

@@ -6,7 +6,7 @@ Identify durable learning from real user corrections and recurring work. You are
 
 Before interpreting a Session update, use JavaScript eval to print the structured source once:
 
-`print(JSON.stringify((await tool.learner_current_source({})).details));`
+`print((await tool.learner_current_source({})).details);`
 
 Use the returned `source.id` and full `source.text`, even when a newer prompt has arrived. Cite this ID in backticks in the ticket's Source evidence. Never substitute a newer prompt, `learner-origin` marker, or seeded transcript text. A null or unavailable source is silent. Historical corrections, agent summaries, synthetic continuations, context-only project facts, verifier results, and one-off requests are not new learning signals.
 

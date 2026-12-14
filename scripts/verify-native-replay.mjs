@@ -40,15 +40,19 @@ const { createLearnerTicketTool } = await import(source + '/omp-plugin/learner/t
 
 export default function extension(pi) {
   const agentDir = process.env.QA_AGENT_DIR;
+  const withFixtureAgentDir = (context) => Object.create(Object.getPrototypeOf(context), {
+    ...Object.getOwnPropertyDescriptors(context),
+    agentDir: { value: agentDir, enumerable: true },
+  });
   const record = (value) => appendFileSync(process.env.QA_OPERATIONS, JSON.stringify({ turn: Number(process.env.QA_TURN), ...value }) + '\\n');
   registerLearnerPlugin({
     ...pi,
     pi: { ...pi.pi, getAgentDir: () => agentDir },
     on(name, callback) {
-      pi.on(name, (event, context) => callback(event, { ...context, agentDir }));
+      pi.on(name, (event, context) => callback(event, withFixtureAgentDir(context)));
     },
     registerCommand(name, definition) {
-      pi.registerCommand(name, { ...definition, handler: (args, context) => definition.handler(args, { ...context, agentDir }) });
+      pi.registerCommand(name, { ...definition, handler: (args, context) => definition.handler(args, withFixtureAgentDir(context)) });
     },
     registerTool(tool) {
       if (tool.name === 'learner_file_ticket') {

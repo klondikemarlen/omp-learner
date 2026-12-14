@@ -206,8 +206,10 @@ async function runOverlap(rpc, sessionFile) {
     for (const call of sourceReads) {
       const result = cycle.results.get(call.id);
       assert.ok(result && !result.isError, `Native source read failed in cycle ${index + 1}`);
-      const payload = JSON.parse(messageText(result));
-      assert.deepEqual(payload.source, expectedSources[index], `Native eval returned the wrong source in cycle ${index + 1}`);
+      const { id, text } = expectedSources[index];
+      const output = messageText(result);
+      assert.match(output, new RegExp(`^\\{\\s+source:\\s+\\{\\s+id: '${id}'`), `Native eval returned the wrong source in cycle ${index + 1}`);
+      assert.ok(output.includes(text), 'Native eval omitted the source text');
     }
     if (index === 1) assert.equal(cycle.calls.length, sourceReads.length, 'B may only read its own source');
   }

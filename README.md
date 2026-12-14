@@ -110,6 +110,8 @@ Do not edit the managed `learner/WATCHDOG.md`: it is regenerated and marked as o
 
 `/learner setup` enables the ticket-first advisor and keeps the current shared destination. Use `/learner setup your-account/knowledge-base` or an HTTPS GitHub repository URL to select your own knowledge base; both shared-guidance and reusable-verifier proposals use it. The default remains `klondikemarlen/marlens-skills-rules-and-tools`. Configuration selects the destination but does not bypass native write approval. `/learner off` removes only Learner's marked entry and preserves verifier configuration and user-owned Learner notes.
 
+Learner reviews at final yield and omits the primary agent's private reasoning to reduce review input. It still receives visible messages and tool activity and reads the authoritative user prompt before deciding whether to act. Other advisors are unaffected.
+
 ## Release and install verification
 
 After a release is merged to `main` and reachable on GitHub:

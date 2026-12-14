@@ -60,8 +60,9 @@ async function readJournalTail(journal) {
 function findUpdate(lines, evalCallId) {
   let expectedParent;
   let foundEval = false;
+  let pendingNonce;
   let nonce;
-  let sawUserChunk = false;
+  let replayedNonces;
 
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const { type, id, parentId, message } = JSON.parse(lines[index]);
@@ -104,27 +105,28 @@ function findUpdate(lines, evalCallId) {
 
     const startsUpdate = part.text.startsWith(UPDATE_HEADING);
     const text = startsUpdate ? part.text.slice(UPDATE_HEADING.length) : part.text;
-    if (text.startsWith('**user**:\n')) {
-      if (sawUserChunk || !nonce) {
-        return false;
-      }
-      sawUserChunk = true;
-    }
-
+    const isUserChunk = text.startsWith('**user**:\n');
     if (text.includes(`[${ORIGIN_MARKER_TYPE}]`)) {
       for (const [line, candidate] of text.matchAll(markerLine)) {
-        if (nonce || sawUserChunk || text.trimEnd() !== line) {
+        if (pendingNonce || isUserChunk || text.trimEnd() !== line) {
           return false;
         }
-        nonce = candidate;
+        pendingNonce = candidate;
       }
+    }
+
+    if (isUserChunk) {
+      if (!pendingNonce) return false;
+      if (nonce) (replayedNonces ??= []).push(pendingNonce);
+      else nonce = pendingNonce;
+      pendingNonce = undefined;
     }
 
     if (startsUpdate) {
-      if (!sawUserChunk || !nonce || hasEarlierMarker(lines, index, nonce)) {
+      if (pendingNonce || !nonce || hasEarlierMarker(lines, index, nonce)) {
         return false;
       }
-      return { updateId: id, nonce };
+      return { updateId: id, nonce, replayedNonces };
     }
   }
 

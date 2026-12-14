@@ -12,6 +12,7 @@ export function registerLearnerOrigin(pi, isEnabled) {
   const evals = new Map();
   const directCalls = new Map();
   let ambiguousCalls = false;
+  let replayBoundary;
 
   for (const event of RESET_EVENTS) {
     pi.on(event, () => {
@@ -19,6 +20,7 @@ export function registerLearnerOrigin(pi, isEnabled) {
       evals.clear();
       directCalls.clear();
       ambiguousCalls = false;
+      replayBoundary = undefined;
     });
   }
 
@@ -32,7 +34,9 @@ export function registerLearnerOrigin(pi, isEnabled) {
     // The preparation hook has no attribution/synthetic flag. The eventual
     // persisted marker only acquires authority after proving its own real user row.
     const nonce = randomBytes(12).toString('hex');
-    markers.set(nonce, { sessionFile, preparationLeafId: manager.getLeafId() });
+    const preparationLeafId = manager.getLeafId();
+    if (replayBoundary === undefined) replayBoundary = preparationLeafId;
+    markers.set(nonce, { sessionFile, preparationLeafId });
     if (markers.size > MARKER_LIMIT) markers.delete(markers.keys().next().value);
 
     // OMP omits hidden generic custom messages from the advisor delta. Keep the
@@ -90,6 +94,9 @@ export function registerLearnerOrigin(pi, isEnabled) {
     const leafId = manager.getLeafId();
     const sourceId = sourceBeforeMarker(manager, leafId, marker.preparationLeafId, update.nonce);
     if (!sourceId || (marker.sourceId && marker.sourceId !== sourceId)) {
+      return null;
+    }
+    if (update.replayedNonces && !matchesReplayPrefix(manager, leafId, replayBoundary, update.replayedNonces)) {
       return null;
     }
 
@@ -202,6 +209,22 @@ function sourceBeforeMarker(manager, leafId, preparationLeafId, nonce) {
   }
 
   return reachedBoundary ? sourceId : null;
+}
+
+function matchesReplayPrefix(manager, leafId, boundary, nonces) {
+  // A resumed advisor can seed its update with old primary chunks. Only
+  // ordered markers already on this branch before this origin epoch qualify.
+  let inHistory = false;
+  let index = 0;
+  for (const entry of walkBranch(manager, leafId)) {
+    inHistory ||= entry.id === boundary;
+    if (inHistory && entry.type === 'custom_message' && entry.customType === ORIGIN_MARKER_TYPE
+      && entry.attribution === 'agent' && entry.content === nonces[index]) {
+      index += 1;
+      if (index === nonces.length) return true;
+    }
+  }
+  return false;
 }
 
 function* walkBranch(manager, fromId) {

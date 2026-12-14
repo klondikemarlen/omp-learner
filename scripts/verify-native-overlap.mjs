@@ -76,7 +76,7 @@ function createFixture() {
   const learnerDir = path.join(agentDir, 'learner');
   mkdirSync(learnerDir, { recursive: true });
   writeFileSync(path.join(learnerDir, 'WATCHDOG.override.md'), `${policy}
-Isolated native QA: when eligible, read skill://learner-proposal and use only current-guidance.txt, completed-work.txt, and open-proposals.json as owner evidence. The open-proposals fixture stands in for the usual issue URI. Apart from the packaged skill, do not access network, other repositories, files outside this project or memory, and do not implement changes. The only allowed ticket action is learner_file_ticket routed to ${destination}. Do not override any source attribution or eligibility rule above.
+Isolated native QA: when eligible, use only current-guidance.txt, completed-work.txt, and open-proposals.json as owner evidence. The open-proposals fixture stands in for the usual issue URI. Apart from the packaged proposal skill, do not access network, other repositories, files outside this project or memory, and do not implement changes. The only allowed ticket action is learner_file_ticket routed to ${destination}. Do not override any source attribution or eligibility rule above.
 `);
   const { watchdogPath } = configureLearner(agentDir, { knowledgeBaseRepository: destination });
   writeFileSync(path.join(runDir, 'config.yml'), `advisor:

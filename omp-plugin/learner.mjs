@@ -1,6 +1,6 @@
 import { createLearnerTicketTool } from './learner/ticket.mjs';
 import { readConfiguration, resolveAgentDir } from './learner/config.mjs';
-import { createLearnerPreferences, LEARNER_COMMANDS } from './learner/preferences.mjs';
+import { completeLearnerCommand, createLearnerPreferences } from './learner/preferences.mjs';
 import { createLearnerReportTool } from './learner/report.mjs';
 import { createLearnerRetirementTool } from './learner/retirement.mjs';
 import { registerLearnerOrigin } from './learner/origin.mjs';
@@ -32,8 +32,8 @@ export function registerLearnerPlugin(pi, { runConfig } = {}) {
   }
 
   pi.registerCommand('learner', {
-    description: 'Configure the learning classification and integration advisor.',
-    getArgumentCompletions: completeCommand,
+    description: 'Manage Learner advisor setup and plugin settings.',
+    getArgumentCompletions: completeLearnerCommand,
     handler: async (args, ctx) => {
       const tokens = (args.trim() || 'status').split(/\s+/);
       try {
@@ -59,11 +59,6 @@ export function registerLearnerPlugin(pi, { runConfig } = {}) {
   };
   pi.on?.('session_start', reconcile);
   pi.on?.('session_shutdown', reconcile);
-}
-
-function completeCommand(argumentPrefix) {
-  if (argumentPrefix.includes(' ')) return null;
-  return LEARNER_COMMANDS.filter((command) => command.startsWith(argumentPrefix.toLowerCase())).map((command) => ({ value: `${command} `, label: command }));
 }
 
 function display(pi, content, customType = 'learner') {

@@ -100,15 +100,19 @@ Restart OMP gracefully after editing the override. If generated guidance stays s
 /learner install
 /learner uninstall
 /learner status
+/learner config set advisorEnabled false
+/learner config set knowledgeBaseRepository owner/repository
 ```
 
 In OMP, open **Settings → Plugins → omp-learner** to change `advisorEnabled` or `knowledgeBaseRepository`. OMP's existing **Enabled** switch controls whether the package loads; it is separate from automatic Learner review. Learner's preferences are profile-wide. A previous Learner configuration is imported on first use without overwriting an already-saved native preference.
 
 `/learner install` enables Learner using its saved repository. `/learner uninstall` disables it and removes only Learner's managed advisor entry and generated guidance. It keeps the plugin package, repository preference, custom guidance, and unrelated advisors. Use OMP's package manager, not these commands, to remove the package.
 
-`/learner status` reports the loaded plugin version, saved preferences, and managed roster on disk. For the live advisor and its model, use `/advisor status`. Restart OMP gracefully after command or Settings changes. The shell entry point, `node bin/omp-learner.mjs install|uninstall|status` from the package directory, uses the same preferences.
+`/learner status` reports the loaded plugin version, saved preferences, and managed roster on disk. For the live advisor and its model, use `/advisor status`. Restart OMP gracefully after command or Settings changes to apply them to the live advisor.
 
-Set `knowledgeBaseRepository` in the plugin panel using `owner/repository` or an HTTPS GitHub repository URL. Both shared-guidance and reusable-verifier proposals use it. The default is `klondikemarlen/marlens-skills-rules-and-tools`. OMP controls tool approval for writes inside a session.
+`/learner config set` edits the same saved settings as the Plugins panel. Set `advisorEnabled` to `false` to stop automatic reviews without removing the plugin or manual filing; use `true` to re-enable them. From a shell, use the same arguments with `omp-learner`, for example `omp-learner config set advisorEnabled false`. If the executable is not on `PATH`, run `node bin/omp-learner.mjs` from the installed package directory.
+
+Set `knowledgeBaseRepository` using `owner/repository` or an HTTPS GitHub repository URL. Both shared-guidance and reusable-verifier proposals use it. The default is `klondikemarlen/marlens-skills-rules-and-tools`. OMP controls tool approval for writes inside a session.
 
 Learner reviews at final yield and omits the primary agent's private reasoning to reduce review input. It still receives visible messages and tool activity and reads the authoritative user prompt before deciding whether to act. Other advisors are unaffected.
 

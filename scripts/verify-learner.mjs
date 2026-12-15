@@ -380,7 +380,15 @@ try {
   configureLearner(agentDir, { knowledgeBaseRepository: nativeSettings.knowledgeBaseRepository });
   registerLearnerPlugin(pi, { runConfig: nativeConfig });
   assert.equal(tools.get('learner_file_ticket').approval, 'write');
-  assert.deepEqual(commands.get('learner').getArgumentCompletions('').map((item) => item.label), ['install', 'uninstall', 'status']);
+  const learnerCommand = commands.get('learner');
+  assert.deepEqual(learnerCommand.getArgumentCompletions('').map((item) => item.label), ['install', 'uninstall', 'status', 'config']);
+  assert.deepEqual(learnerCommand.getArgumentCompletions('config set ').map((item) => item.value), [
+    'config set advisorEnabled ',
+    'config set knowledgeBaseRepository ',
+  ]);
+  assert.deepEqual(learnerCommand.getArgumentCompletions('config set advisorEnabled f').map((item) => item.value), [
+    'config set advisorEnabled false ',
+  ]);
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   await events.get('session_start')({ type: 'session_start' }, { agentDir });
   await commands.get('learner').handler('uninstall', { agentDir });
@@ -393,7 +401,12 @@ try {
   const previousConfiguration = readFileSync(configurationPath(agentDir), 'utf8');
 
   await commands.get('learner').handler('apply', { agentDir });
-  assert.equal(messages.at(-1).content, 'Usage: /learner install | uninstall | status');
+  assert.match(messages.at(-1).content, /\/learner config set advisorEnabled <true\|false>/);
+
+  await learnerCommand.handler('config set advisorEnabled false', { agentDir });
+  assert.match(messages.at(-1).content, /Saved advisorEnabled: false\nRestart OMP/);
+  assert.equal(readConfiguration(agentDir).enabled, false);
+  await learnerCommand.handler('config set advisorEnabled true', { agentDir });
 
   writeFileSync(configurationPath(agentDir), '{');
   const malformedCommands = new Map();

@@ -131,6 +131,7 @@ function learnerAdvisorBlock(agentDir) {
   return [
     MARKER_START,
     '  - name: learner',
+    '    scope: main',
     '    reviewMode: agent-end',
     '    includeReasoning: false',
     '    syncBacklog: "off"',

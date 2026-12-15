@@ -18,7 +18,12 @@ export function registerLearnerPlugin(pi, { runConfig } = {}) {
   const z = pi.zod?.z;
   if (z) {
     const origin = registerLearnerOrigin(pi, (ctx) => ready && learnerEnabled(pi, ctx));
-    pi.registerTool?.(createLearnerTicketTool({ agentDir: activeAgentDir, origin, z }));
+    pi.registerTool?.(createLearnerTicketTool({
+      agentDir: activeAgentDir,
+      origin,
+      z,
+      readManualRepository: (ctx) => preferences(ctx).readKnowledgeBaseRepository(),
+    }));
     pi.registerTool?.(createLearnerReportTool({ z }));
     pi.registerTool?.(createLearnerRetirementTool({
       origin, z, knowledgeBaseRepository: (ctx) => readConfiguration(activeAgentDir(ctx)).knowledgeBaseRepository,

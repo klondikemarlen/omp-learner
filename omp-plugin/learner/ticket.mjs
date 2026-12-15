@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 
-import { DEFAULT_KNOWLEDGE_BASE_REPOSITORY, LEARNER_REPOSITORY, normalizeRepository, readConfiguration } from './config.mjs';
+import { LEARNER_REPOSITORY, normalizeRepository, readConfiguration } from './config.mjs';
 
 const execFileAsync = promisify(execFile);
 const MAX_TITLE_LENGTH = 120;
@@ -31,7 +31,7 @@ const CHECK_CLASSIFICATIONS = ['deterministic', 'agentic'];
 
 const TOOL_NAME = 'learner_file_ticket';
 
-export function createLearnerTicketTool({ agentDir, origin, z, runGh = runGitHubCli, runGit = readOrigin }) {
+export function createLearnerTicketTool({ agentDir, origin, z, readManualRepository, runGh, runGit }) {
   return {
     name: TOOL_NAME,
     label: 'File Learner Improvement Ticket',
@@ -57,27 +57,36 @@ export function createLearnerTicketTool({ agentDir, origin, z, runGh = runGitHub
     }),
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const invocation = origin?.capture(TOOL_NAME, toolCallId, ctx);
-      const configuration = readConfiguration(resolveAgentDir(agentDir, ctx));
-      if (!configuration.enabled) throw new Error('Learner ticket filing is disabled.');
+      const authorize = origin && ((evidence) => origin.authorizeTicket(invocation, evidence, signal));
+      const readKnowledgeBaseRepository = invocation?.kind === 'direct' && readManualRepository
+        ? () => readManualRepository(ctx)
+        : () => readConfiguration(resolveAgentDir(agentDir, ctx)).knowledgeBaseRepository;
 
-      const ticket = normalizeTicket(params);
-      assertTicketBodyWithinLimit(ticket);
-      if (origin) await origin.authorizeTicket(invocation, ticket.evidence, signal);
-      const repository = await resolveRepository(ticket, configuration, ctx?.cwd, runGit, signal);
-      if (ticket.existingIssueNumber !== undefined) {
-        const existing = await readSelectedOpenIssue(repository, ticket.existingIssueNumber, runGh, signal);
-        return ticketResult(`Existing learner ticket: ${existing.url}`, existing.url, false);
-      }
-
-      const fingerprint = createFingerprint(repository, ticket);
-      const existing = JSON.parse(await runGh(['issue', 'list', '--repo', repository, '--state', 'open', '--search', fingerprint, '--limit', '1', '--json', 'url'], signal));
-      if (Array.isArray(existing) && typeof existing[0]?.url === 'string') return ticketResult(`Existing learner ticket: ${existing[0].url}`, existing[0].url, false);
-
-      const url = (await runGh(['issue', 'create', '--repo', repository, '--title', ticket.title, '--body', ticketBody(ticket, fingerprint)], signal)).trim();
-      if (!url) throw new Error('GitHub did not return an issue URL.');
-      return ticketResult(`Created learner ticket: ${url}`, url, true);
+      return fileLearnerTicket(params, { cwd: ctx?.cwd, signal, authorize, readKnowledgeBaseRepository, runGh, runGit });
     },
   };
+}
+
+export async function fileLearnerTicket(params, {
+  cwd, signal, authorize, readKnowledgeBaseRepository, runGh = runGitHubCli, runGit = readOrigin,
+}) {
+  const ticket = normalizeTicket(params);
+  assertTicketBodyWithinLimit(ticket);
+  await authorize?.(ticket.evidence);
+  const repository = await resolveRepository(ticket, readKnowledgeBaseRepository, cwd, runGit, signal);
+
+  if (ticket.existingIssueNumber !== undefined) {
+    const existing = await readSelectedOpenIssue(repository, ticket.existingIssueNumber, runGh, signal);
+    return ticketResult(`Existing learner ticket: ${existing.url}`, existing.url, false);
+  }
+
+  const fingerprint = createFingerprint(repository, ticket);
+  const existing = JSON.parse(await runGh(['issue', 'list', '--repo', repository, '--state', 'open', '--search', fingerprint, '--limit', '1', '--json', 'url'], signal));
+  if (Array.isArray(existing) && typeof existing[0]?.url === 'string') return ticketResult(`Existing learner ticket: ${existing[0].url}`, existing[0].url, false);
+
+  const url = (await runGh(['issue', 'create', '--repo', repository, '--title', ticket.title, '--body', ticketBody(ticket, fingerprint)], signal)).trim();
+  if (!url) throw new Error('GitHub did not return an issue URL.');
+  return ticketResult(`Created learner ticket: ${url}`, url, true);
 }
 
 function resolveAgentDir(agentDir, ctx) {
@@ -85,6 +94,10 @@ function resolveAgentDir(agentDir, ctx) {
 }
 
 function normalizeTicket(params) {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    throw new Error('A Learner proposal must be a JSON object.');
+  }
+
   if (params.existingIssueNumber !== undefined && (!Number.isInteger(params.existingIssueNumber) || params.existingIssueNumber <= 0)) {
     throw new Error('Existing learner issue number must be a positive integer.');
   }
@@ -177,7 +190,7 @@ function optionalClean(value, limit, fieldName) {
   return value == null || value === '' ? '' : clean(value, limit, fieldName);
 }
 
-async function resolveRepository(ticket, configuration, cwd, runGit, signal) {
+async function resolveRepository(ticket, readKnowledgeBaseRepository, cwd, runGit, signal) {
   const { target } = ticket;
   if (target === 'verifier') {
     return VERIFIER_REPOSITORY;
@@ -199,7 +212,7 @@ async function resolveRepository(ticket, configuration, cwd, runGit, signal) {
     return LEARNER_REPOSITORY;
   }
 
-  return normalizeDestinationRepository(configuration.knowledgeBaseRepository || DEFAULT_KNOWLEDGE_BASE_REPOSITORY);
+  return normalizeDestinationRepository(await readKnowledgeBaseRepository());
 }
 
 function normalizeDestinationRepository(value) {
@@ -224,9 +237,9 @@ function normalizeGitHubRemote(remote) {
 }
 
 function clean(value, limit, fieldName) {
-  const source = String(value || '');
-  assertFieldLength(source, limit, fieldName);
-  const result = redactText(source.replace(/\s+/g, ' ').trim());
+  if (typeof value !== 'string') throw new Error(`Learner ticket ${fieldName} must be text.`);
+  assertFieldLength(value, limit, fieldName);
+  const result = redactText(value.replace(/\s+/g, ' ').trim());
   if (!result) {
     throw new Error('Learner ticket fields must not be empty.');
   }
@@ -236,9 +249,9 @@ function clean(value, limit, fieldName) {
 }
 
 function cleanMultiline(value, limit, fieldName) {
-  const source = String(value || '');
-  assertFieldLength(source, limit, fieldName);
-  const result = redactText(source.replace(/\r\n?/g, '\n').trim());
+  if (typeof value !== 'string') throw new Error(`Learner ticket ${fieldName} must be text.`);
+  assertFieldLength(value, limit, fieldName);
+  const result = redactText(value.replace(/\r\n?/g, '\n').trim());
   if (!result) {
     throw new Error('Learner ticket fields must not be empty.');
   }

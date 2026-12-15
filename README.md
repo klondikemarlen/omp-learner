@@ -108,9 +108,27 @@ In OMP, open **Settings → Plugins → omp-learner** to change `advisorEnabled`
 
 `/learner status` reports the loaded plugin version, saved preferences, and managed roster on disk. For the live advisor and its model, use `/advisor status`. Restart OMP gracefully after command or Settings changes. The shell entry point, `node bin/omp-learner.mjs install|uninstall|status` from the package directory, uses the same preferences.
 
-Set `knowledgeBaseRepository` in the plugin panel using `owner/repository` or an HTTPS GitHub repository URL. Both shared-guidance and reusable-verifier proposals use it. The default is `klondikemarlen/marlens-skills-rules-and-tools`. GitHub writes still require native approval.
+Set `knowledgeBaseRepository` in the plugin panel using `owner/repository` or an HTTPS GitHub repository URL. Both shared-guidance and reusable-verifier proposals use it. The default is `klondikemarlen/marlens-skills-rules-and-tools`. OMP controls tool approval for writes inside a session.
 
 Learner reviews at final yield and omits the primary agent's private reasoning to reduce review input. It still receives visible messages and tool activity and reads the authoritative user prompt before deciding whether to act. Other advisors are unaffected.
+
+### File Without Automatic Review
+
+Turn **Advisor enabled** off and restart OMP to stop background Learner reviews without disabling manual filing or the primary agent's `learn` tool. Use `/skill:learner-file <what to file>` to have your current model check coverage and file one proposal. For example: `/skill:learner-file File a shared testing proposal to check that the last allowed retry runs and no extra attempt follows.` The skill uses the registered write tool and adds no confirmation of its own. If OMP denies the write, stop there.
+
+To file an already prepared proposal directly from a shell, run `omp-learner file proposal.json` or send the same JSON to `omp-learner file -`. If the executable is not on `PATH`, use `node /path/to/omp-learner/bin/omp-learner.mjs file proposal.json` from the project you want to target. The binary uses your authenticated GitHub CLI, calls no model, and reports the exact created or reused issue URL. Invoking `file` explicitly submits the proposal; it is not a preview or a substitute for a denied OMP write.
+
+```json
+{
+  "target": "knowledge_base",
+  "title": "Assert both sides of the retry limit",
+  "proposal": "### Problem\nEventual failure alone can hide an extra retry.\n\n### Proposed change\nAssert that the final allowed attempt runs and the next one does not.\n\n### Done when\nAn extra retry fails the test.",
+  "evidence": "- Source: Explicit request to record the retry boundary.\n- Observed behavior: A test still passed after adding one extra attempt.",
+  "confidence": "high"
+}
+```
+
+The binary validates, redacts, resolves the destination, and reuses matching open proposals with the same rules as the in-session tool. Do the coverage check before submission; the binary does not judge whether two differently worded proposals mean the same thing. Shared proposals use the saved repository even when the advisor is off; `local` uses the current project's GitHub `origin`.
 
 ## Release and install verification
 

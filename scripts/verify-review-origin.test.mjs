@@ -232,6 +232,76 @@ test('manual primary tools work but unproved, foreign and concurrent eval caller
   assert.deepEqual(fixture.github, ['list', 'create']);
 });
 
+test('when the advisor is off, an invoked filing skill can submit one proposal', async (t) => {
+  // Arrange
+  const fixture = reviewFixture(t);
+  fixture.setEnabled(false);
+  fixture.emit('message_start', { message: {
+    role: 'custom', customType: 'skill-prompt', attribution: 'user', details: { name: 'learner-file' },
+  } });
+  fixture.emit('tool_call', { toolName: 'learner_file_ticket', toolCallId: 'explicit-filing' });
+
+  // Act
+  const receipt = await fixture.file('Explicit fixture evidence.', 'explicit-filing');
+
+  // Assert
+  assert.equal(receipt.details.url, ISSUE_URL);
+  await assert.rejects(fixture.file('A second proposal in the same invocation.', 'explicit-filing'), /no longer authorizes/);
+  assert.deepEqual(fixture.github, ['list', 'create']);
+});
+
+test('when an eval started before the filing skill, it cannot borrow the new invocation', async (t) => {
+  // Arrange
+  const fixture = reviewFixture(t);
+  fixture.setEnabled(false);
+  fixture.startEval('previous-eval', fixture.main);
+  fixture.emit('message_start', { message: {
+    role: 'custom', customType: 'skill-prompt', attribution: 'user', details: { name: 'learner-file' },
+  } });
+
+  // Act / Assert
+  await assert.rejects(fixture.file('Unrelated evidence from a previous eval.'), /Invoke \/skill:learner-file/);
+  assert.deepEqual(fixture.github, []);
+});
+
+test('when a manual skill has ended, text that names it cannot authorize another filing', async (t) => {
+  // Arrange
+  const fixture = reviewFixture(t);
+  fixture.setEnabled(false);
+  fixture.emit('message_start', { message: {
+    role: 'custom', customType: 'skill-prompt', attribution: 'user', details: { name: 'learner-file' },
+  } });
+  fixture.emit('agent_end', {});
+  fixture.emit('message_start', { message: user('quoted', 'Explain what `/skill:learner-file` does.').message });
+  fixture.emit('tool_call', { toolName: 'learner_file_ticket', toolCallId: 'unrequested' });
+
+  // Act / Assert
+  await assert.rejects(fixture.file('No active filing request.', 'unrequested'), /Invoke \/skill:learner-file/);
+  assert.deepEqual(fixture.github, []);
+});
+
+test('when the advisor is off, a stale advisor cannot use a manual skill invocation to file', async (t) => {
+  // Arrange
+  const fixture = reviewFixture(t);
+  const marker = fixture.prepare();
+  fixture.append(user('reviewed'));
+  fixture.storeMarker('marker', marker);
+  fixture.startEval('read');
+  fixture.writeUpdate(heading(), markerChunk(marker), evalRow('read'));
+  await fixture.read();
+  fixture.finishEval('read');
+  fixture.setEnabled(false);
+  fixture.emit('message_start', { message: {
+    role: 'custom', customType: 'skill-prompt', attribution: 'user', details: { name: 'learner-file' },
+  } });
+  fixture.startEval('stale-ticket');
+  fixture.writeUpdate(heading(), markerChunk(marker), evalRow('stale-ticket'));
+
+  // Act / Assert
+  await assert.rejects(fixture.file('- Source: `reviewed` — old automatic review.'), INVALID_SOURCE);
+  assert.deepEqual(fixture.github, []);
+});
+
 test('only ordinary enabled primary preparations can mark, and an ambiguous or inactive ancestry cannot bind', async (t) => {
   const fixture = reviewFixture(t);
   assert.equal(fixture.prepare('revive'), undefined);

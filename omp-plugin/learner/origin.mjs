@@ -4,7 +4,8 @@ import { ORIGIN_MARKER_TYPE, readLearnerUpdate } from './origin-journal.mjs';
 
 const MARKER_LIMIT = 128;
 const ACTIVE_CALL_LIMIT = 128;
-const LEARNER_TOOLS = new Set(['learner_current_source', 'learner_file_ticket']);
+const TICKET_TOOL = 'learner_file_ticket';
+const LEARNER_TOOLS = new Set(['learner_current_source', TICKET_TOOL]);
 const RESET_EVENTS = ['session_start', 'session_switch', 'session_branch', 'session_tree', 'session_compact', 'session_shutdown'];
 
 export function registerLearnerOrigin(pi, isEnabled) {
@@ -13,6 +14,7 @@ export function registerLearnerOrigin(pi, isEnabled) {
   const directCalls = new Map();
   let ambiguousCalls = false;
   let replayBoundary;
+  let manualFiling;
 
   for (const event of RESET_EVENTS) {
     pi.on(event, () => {
@@ -21,7 +23,30 @@ export function registerLearnerOrigin(pi, isEnabled) {
       directCalls.clear();
       ambiguousCalls = false;
       replayBoundary = undefined;
+      manualFiling = undefined;
     });
+  }
+
+  pi.on('message_start', ({ message }, ctx) => {
+    if (ctx.agent?.kind !== 'main') return;
+
+    if (message.role === 'custom' && message.attribution === 'user') {
+      manualFiling = message.customType === 'skill-prompt' && message.details?.name === 'learner-file'
+        ? { used: false }
+        : undefined;
+    } else if (isRealUserMessage(message)) {
+      manualFiling = undefined;
+    }
+  });
+
+  pi.on('agent_end', (_event, ctx) => {
+    if (ctx.agent?.kind === 'main') manualFiling = undefined;
+  });
+
+  function capturePrimary(toolName, call, ctx) {
+    if (toolName !== TICKET_TOOL) return { kind: 'direct' };
+    if (call.manualFiling) return { kind: 'direct', manualFiling: call.manualFiling };
+    return isEnabled(ctx) ? { kind: 'direct' } : { kind: 'manual-required' };
   }
 
   pi.on('before_agent_start', (event, ctx) => {
@@ -59,11 +84,13 @@ export function registerLearnerOrigin(pi, isEnabled) {
       ambiguousCalls = true;
       return;
     }
+    const primary = ctx.agent?.kind === 'main';
     calls.set(toolCallId, {
       toolName,
       sessionFile: ctx.sessionManager?.getSessionFile?.(),
-      primary: ctx.agent?.kind === 'main',
+      primary,
       advisor: ctx.agent?.kind === 'sub' && ctx.agent.id === 'advisor',
+      manualFiling: primary ? manualFiling : undefined,
     });
   });
 
@@ -111,7 +138,8 @@ export function registerLearnerOrigin(pi, isEnabled) {
       const sessionFile = manager?.getSessionFile?.();
       if (!isEvalBridgeCall(toolName, toolCallId)) {
         const call = directCalls.get(toolCallId);
-        return call?.primary && call.toolName === toolName && call.sessionFile === sessionFile ? { kind: 'direct' } : null;
+        if (!call?.primary || call.toolName !== toolName || call.sessionFile !== sessionFile) return null;
+        return capturePrimary(toolName, call, ctx);
       }
 
       // OMP's JS bridge creates a new call ID and supplies the primary context
@@ -119,7 +147,7 @@ export function registerLearnerOrigin(pi, isEnabled) {
       if (evals.size !== 1) return null;
       const [evalCallId, call] = evals.entries().next().value;
       if (call.sessionFile !== sessionFile) return null;
-      if (call.primary) return { kind: 'direct' };
+      if (call.primary) return capturePrimary(toolName, call, ctx);
       if (!call.advisor || !sessionFile?.endsWith('.jsonl') || typeof manager.getEntry !== 'function' || !isEnabled(ctx)) {
         return null;
       }
@@ -150,7 +178,19 @@ export function registerLearnerOrigin(pi, isEnabled) {
       });
     },
     async authorizeTicket(invocation, evidence, signal) {
-      if (invocation?.kind === 'direct') return;
+      if (invocation?.kind === 'manual-required') {
+        throw new Error('Automatic Learner review is off. Invoke /skill:learner-file to file manually.');
+      }
+      if (invocation?.kind === 'direct') {
+        const permission = invocation.manualFiling;
+        if (permission) {
+          if (permission !== manualFiling || permission.used) {
+            throw new Error('This /skill:learner-file invocation no longer authorizes a proposal.');
+          }
+          permission.used = true;
+        }
+        return;
+      }
 
       const authorized = await withOrigin(invocation, signal, ({ marker, sourceId, updateId }) => {
         if (marker.sourceId !== sourceId || marker.updateId !== updateId
@@ -169,8 +209,11 @@ export function registerLearnerOrigin(pi, isEnabled) {
 }
 
 export function isRealUserEntry(entry) {
-  const { type, message } = entry;
-  return type === 'message' && message?.role === 'user' && message.synthetic !== true
+  return entry.type === 'message' && isRealUserMessage(entry.message);
+}
+
+function isRealUserMessage(message) {
+  return message?.role === 'user' && message.synthetic !== true
     && (message.attribution === undefined || message.attribution === 'user');
 }
 

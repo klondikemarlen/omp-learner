@@ -21,9 +21,9 @@ export function configurationPath(agentDir) {
   return path.join(agentDir, LEARNER_DIR, 'config.json');
 }
 
-export function normalizeRepository(value) {
+export function normalizeRepository(value, { allowDefault = true } = {}) {
   const candidate = String(value || '').trim().replace(/^https:\/\/github\.com\//, '').replace(/\/?\.git\/?$/, '').replace(/\/$/, '');
-  if (!candidate) return DEFAULT_KNOWLEDGE_BASE_REPOSITORY;
+  if (!candidate && allowDefault) return DEFAULT_KNOWLEDGE_BASE_REPOSITORY;
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(candidate)) throw new Error('Knowledge base must be a GitHub owner/repository or HTTPS repository URL.');
   return candidate;
 }

@@ -8,8 +8,33 @@ import {
 
 const run = promisify(execFile);
 const settingsSchema = manifest.omp.settings;
-export const LEARNER_COMMANDS = ['install', 'uninstall', 'status'];
-const USAGE = `Usage: /learner ${LEARNER_COMMANDS.join(' | ')}`;
+const LEARNER_COMMANDS = ['install', 'uninstall', 'status', 'config'];
+const SETTING_KEYS = Object.keys(settingsSchema);
+const BOOLEAN_VALUES = ['true', 'false'];
+
+export function learnerCommandUsage(command) {
+  return [
+    `Usage: ${command} install | uninstall | status`,
+    `       ${command} config set advisorEnabled <true|false>`,
+    `       ${command} config set knowledgeBaseRepository <owner/repository|HTTPS GitHub URL>`,
+  ].join('\n');
+}
+
+export function completeLearnerCommand(argumentPrefix) {
+  const words = argumentPrefix.trimStart().split(/\s+/);
+  const prefix = words.pop().toLowerCase();
+  let choices;
+  if (words.length === 0) choices = LEARNER_COMMANDS;
+  else if (words.length === 1 && words[0] === 'config') choices = ['set'];
+  else if (words.join(' ') === 'config set') choices = SETTING_KEYS;
+  else if (words.join(' ') === 'config set advisorEnabled') choices = BOOLEAN_VALUES;
+  else return null;
+
+  return choices.filter((choice) => choice.toLowerCase().startsWith(prefix)).map((choice) => ({
+    label: choice,
+    value: [...words, choice, ''].join(' '),
+  }));
+}
 
 export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
   async function readSettings() {
@@ -49,6 +74,12 @@ export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
     applyLearnerConfiguration(agentDir, configuration);
   }
 
+  async function saveSetting(settings, key, value) {
+    const configuration = effective({ ...settings, [key]: value });
+    await runConfig('set', [key, String(value)], agentDir);
+    applyProjection(configuration);
+  }
+
   return {
     async readKnowledgeBaseRepository() {
       const settings = await readSettings();
@@ -62,7 +93,16 @@ export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
     },
     async command(args, { startupConfiguration } = {}) {
       const [command = 'status', ...values] = args;
-      if (!LEARNER_COMMANDS.includes(command) || values.length) return USAGE;
+      if (command === 'config') {
+        const [action, key, input] = values;
+        if (action !== 'set' || values.length !== 3) return learnerCommandUsage('/learner');
+
+        const value = parseSetting(key, input);
+        await saveSetting(await readSettings(), key, value);
+        return `Saved ${key}: ${value}\nRestart OMP to apply advisor changes.`;
+      }
+
+      if (!LEARNER_COMMANDS.includes(command) || values.length) return learnerCommandUsage('/learner');
 
       const settings = await readSettings();
       if (command === 'status') {
@@ -70,15 +110,22 @@ export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
       }
 
       const enabled = command === 'install';
-      const configuration = effective({ ...settings, advisorEnabled: enabled });
-      await runConfig('set', ['advisorEnabled', String(enabled)], agentDir);
-      applyProjection(configuration);
+      await saveSetting(settings, 'advisorEnabled', enabled);
       if (enabled) {
         return 'Learner advisor installed. Restart OMP to start it.';
       }
       return 'Learner advisor uninstalled. Package and preferences kept. Restart OMP to unload the advisor.';
     },
   };
+}
+
+function parseSetting(key, input) {
+  if (key === 'advisorEnabled') {
+    if (!BOOLEAN_VALUES.includes(input)) throw new Error('advisorEnabled must be true or false.');
+    return input === 'true';
+  }
+  if (key === 'knowledgeBaseRepository') return normalizeRepository(input, { allowDefault: false });
+  throw new Error(`Unknown Learner setting: ${key}. Choose ${SETTING_KEYS.join(' or ')}.`);
 }
 
 function statusText(saved, roster, startupConfiguration) {

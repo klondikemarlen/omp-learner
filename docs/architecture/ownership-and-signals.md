@@ -14,6 +14,8 @@ For a named Learner review, `learner_current_source` resolves the originating pr
 
 The advisor compares practical intent and source IDs with delivered reports. A late report does not necessarily handle a new correction. Earlier standing verification intent remains context for fresh corrections. General project facts, one-off requests, verifier results, and uncertainty are not new learning signals.
 
+Disabling the advisor stops its automatic reviews, not manual proposals. In OMP, an explicitly invoked `/skill:learner-file` permits one filing attempt through the existing write tool while automatic review is off. This permission is tied to the live user invocation, not transcript text or a resumed history. A standalone binary submission is an explicit shell operation. Both paths use the same filing validation, routing, redaction, and deduplication; neither changes OMP approval or activates a proposal.
+
 ### Stock Learning Leads
 
 The read-only source view includes bounded `stockLearnings` entries for acknowledged stock `learn` calls by the primary agent during the originating real prompt's turn. Failed or unconfirmed calls and supplementary writes from the Learner advisor are not leads. A newer prompt does not change the reviewed turn. There is no scan of memory banks or historical sessions, and no additional advisor.

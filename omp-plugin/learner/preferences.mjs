@@ -50,6 +50,10 @@ export function createLearnerPreferences(agentDir, runConfig = nativeConfig) {
   }
 
   return {
+    async readKnowledgeBaseRepository() {
+      const settings = await readSettings();
+      return normalizeRepository(settings.knowledgeBaseRepository ?? settingsSchema.knowledgeBaseRepository.default);
+    },
     async apply() {
       const settings = await readSettings();
       const configuration = effective(settings);

@@ -431,7 +431,6 @@ try {
   assert.ok(existsSync(configurationPath(agentDir)));
   await commands.get('learner').handler('', { agentDir });
   assert.match(messages.at(-1).content, /Saved advisor: on\nManaged roster on disk: off/);
-  await assert.rejects(() => ticketTool.execute('ticket-6', ticket('knowledge_base', 'Disabled filing'), undefined, undefined, { cwd: '/tmp/project' }), /disabled/);
 } finally {
   rmSync(agentDir, { recursive: true, force: true });
 }

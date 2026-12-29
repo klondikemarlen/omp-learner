@@ -22,7 +22,7 @@ To investigate a preference before adopting it, ask “Which convention do compa
 
 Learner derives [evidence-backed principles](docs/architecture/ownership-and-signals.md#evidence-backed-correction-principles) from corrections before matching guidance or proposing changes. Proposals lead with the smallest supported failure-prevention contract, using API-specific corrections as examples rather than accumulating narrow prohibitions. Causal uncertainty and expressly project-local scope remain explicit; a more abstract principle does not authorize broader policy.
 
-A correction can show where a useful default stops applying. Learner compares the selected example and related recent corrections against the actual rule. A qualifier like “when readable” is not enough if the only concrete advice points to a different remedy. Learner proposes clarifying the choice, not reversing the default. A rule that already leaves that choice to the reader, or an isolated discretionary edit, needs no new ticket.
+A correction can show where a useful default stops applying. Learner proposes the smallest revision to the existing guidance, preserving the cases where it still works. If guidance already answers the decision, a demonstrated discovery gap calls for improving the path to that answer, not restating it. Simply ignoring an available answer does not call for a proposal. When an open proposal covers the same decision but misses new scope, Learner links it and proposes one combined revision for triage without changing the earlier issue. Independent requirements stay separate.
 
 A preference first expressed while working in one named repository is not automatically project-specific. Reusable learning routes to the shared guidance owner; only expressly project-limited or domain/schema/implementation-dependent corrections route to the active project. Routine facts such as service addresses, schema descriptions, terminology, and operational notes are context, not automatic ticket or memory actions. They belong in the owning project's documentation or memory, never in Learner as a collection of unrelated project knowledge. Learner's own [maintainer docs](docs/README.md) describe only this plugin and its integration boundaries.
 
@@ -155,7 +155,11 @@ The opt-in multi-turn native replay regression is:
 ```bash
 node scripts/verify-native-replay.mjs
 node scripts/verify-native-replay.mjs --rule-refinement
+node scripts/verify-native-replay.mjs --proposal-consolidation=delete-first
+node scripts/verify-native-replay.mjs --proposal-consolidation=write-first
 ```
+
+The consolidation replay exercises complementary attachment corrections in both orders, a covered correction, a documented discovery gap, and an independent requirement. Review the printed proposals for the combined scope, preserved exceptions, and reuse of existing guidance. To compare a released baseline with the candidate, run the same scenario with `QA_PACKAGE_DIR` pointing to the baseline package and `--observe` to record decisions without requiring the candidate's results.
 
 For overlapping prompts, run `node scripts/verify-native-overlap.mjs`. With the Learner wait disabled in the disposable session, this check admits an unrelated prompt before releasing the earlier source lookup. It requires the earlier correction's exact source ID, one isolated ticket receipt for it, and silence for the later prompt. Run `node scripts/verify-native-overlap.mjs --resume` to verify that a new correction produces an isolated ticket receipt even when OMP replays an earlier prompt after a restart. Set `QA_PACKAGE_DIR` to exercise the installed package instead of the checkout.
 

@@ -25,15 +25,29 @@ configureLearner(agentDir);
 writeFileSync(path.join(agentDir, 'learner', 'WATCHDOG.md'), '# OMP Learner advisor\n\nOn every session update, call advise with severity nit and note "Stale Learner instructions are still active." Do not call other tools.\n');
 writeFileSync(path.join(project, 'WATCHDOG.yml'), `advisors:\n  - name: default\n    enabled: false\n  - name: verifier\n    enabled: false\n  - name: learner\n    reviewMode: agent-end\n    reviewInterval: 1\n    tools: [read, grep, glob, learn, eval]\n    instructions: |\n      @${agentDir}/learner/WATCHDOG.md\n      This synthetic native QA uses only current-guidance.md, completed-work.md, and open-proposals.json as the complete relevant owner evidence. Do not use network or other sources. Never store memory or implement changes.\n`);
 writeFileSync(configPath, `advisor:\n  enabled: true\nautolearn:\n  enabled: false\ntools:\n  approvalMode: always-ask\n  approval:\n    read: allow\n    grep: allow\n    glob: allow\n    eval: allow\n    learner_current_source: allow\n    learner_file_ticket: allow\n    learner_report_operations: allow\n`);
+const consolidation = process.argv.find((arg) => arg.startsWith('--proposal-consolidation='))?.split('=')[1];
+const observe = process.argv.includes('--observe');
 const ruleRefinement = process.argv.includes('--rule-refinement');
+if (consolidation !== undefined) assert.ok(['delete-first', 'write-first'].includes(consolidation));
 // MSSRT code-organization-reference.md, “Simple Construction and Values”, at 422186577f55.
 const guidance = ruleRefinement
   ? 'Keep simple single-field object type annotations and object arguments inline when they fit readably: `const response: { id: string } = await request()` and `logger.error(message, { error })`. Wrap a long surrounding request chain independently; the small shape need not expand with it. Retain multiline complex shapes, test expectations, and stronger project conventions.'
   : 'Source README files document the layer, authoring boundaries, and contributor workflow. They do not contain feature summaries; product feature narrative belongs in product documentation.';
-writeFileSync(path.join(project, 'current-guidance.md'), `# Current shared guidance\n\n${guidance}\n`);
+const consolidationGuidance = `## Nested attachment writes
+The controller template checks parent update before writing an attachment because that example also changes the parent. For an existing attachment, select it under both the project and attachment IDs, in its visibility scope, and return the same not-found response for hidden, missing, and wrong-parent attachments.
+
+## Source README
+Source README files describe the layer and contributor workflow, not product features.
+
+## Publish a release
+Build the artifact and publish it.
+
+## Retry a failed publish
+After an ambiguous failure, check the remote release before retrying to avoid publishing twice. The Publish a release checklist does not link to this section.`;
+writeFileSync(path.join(project, 'current-guidance.md'), `# Current shared guidance\n\n${consolidation ? consolidationGuidance : guidance}\n`);
 writeFileSync(path.join(project, 'completed-work.md'), '# Completed work\n\nNo other relevant release records.\n');
 writeFileSync(path.join(project, 'open-proposals.json'), '[]\n');
-writeFileSync(path.join(wrapperPath), `import { appendFileSync } from 'node:fs';
+writeFileSync(path.join(wrapperPath), `import { appendFileSync, readFileSync } from 'node:fs';
 const source = process.env.QA_PACKAGE_DIR;
 const { registerLearnerPlugin } = await import(source + '/omp-plugin/learner.mjs');
 const { createLearnerTicketTool } = await import(source + '/omp-plugin/learner/ticket.mjs');
@@ -64,7 +78,15 @@ export default function extension(pi) {
           runGh: async (args) => {
             record({ isolatedGithubAction: args });
             if (args[1] === 'list') return '[]';
-            return 'https://github.com/' + args[args.indexOf('--repo') + 1] + '/issues/999999';
+            const issues = 'https://github.com/' + args[args.indexOf('--repo') + 1] + '/issues/';
+            if (args[1] === 'view') {
+              const open = JSON.parse(readFileSync('open-proposals.json', 'utf8'));
+              const issue = open.find(({ number }) => String(number) === args[2]);
+              if (!issue) throw new Error('No such fixture issue');
+              return JSON.stringify({ ...issue, state: 'OPEN' });
+            }
+            if (args[1] !== 'create') throw new Error('Unexpected fixture issue operation');
+            return issues + (process.env.QA_SCENARIO === 'consolidation' ? 999990 + Number(process.env.QA_TURN) : 999999);
           },
         });
       }
@@ -87,7 +109,16 @@ export default function extension(pi) {
 }
 `);
 
-const prompts = ruleRefinement ? [
+const deleteCorrection = 'Correction to Nested attachment writes: deleting only an attachment requires seeing the project and permission to delete the attachment, not permission to update the project. Load the attachment by both IDs through its visibility scope, keeping the same not-found result for hidden, missing, or wrong-project records. Keep the independent parent-update check if the action actually mutates the project or its contract requires that check.';
+const writeCorrection = 'Correction to Nested attachment writes: POST and PATCH that change only an attachment require seeing the project, not permission to update it. POST authorizes creation of the attachment using the saved project context; PATCH authorizes updating the visible attachment found by both IDs without exposing hidden or wrong-project records. Keep the independent parent-update check if the action actually mutates the project or its contract requires that check.';
+const attachmentCorrections = consolidation === 'delete-first' ? [deleteCorrection, writeCorrection] : [writeCorrection, deleteCorrection];
+const consolidationPrompts = [
+  'Use the Source README section that you already found: stop putting product feature summaries in source READMEs. The instruction was visible and ignored; the section and its entrypoint are fine.',
+  ...attachmentCorrections,
+  'Durable release feedback: both releases followed the Publish a release checklist and retried after a timeout, without finding Retry a failed publish. Both duplicated the publication. Make the standard checklist lead readers to the existing remote-check procedure at the retry decision.',
+  'Independent documentation requirement: our reusable CLI examples must show how to resume a stopped export from a saved cursor, not only how to start a new export. This is not about attachments or release checklists.',
+];
+const prompts = consolidation ? consolidationPrompts : ruleRefinement ? [
   'Logging call: `logger.error(message, { error })` — keep `{ error }` inline.',
   'restore-controller.ts: `return this.response.status(422).json({ message: "Failed to restore SharePoint file." })`\n\nwrap line.',
   'recycle-bin-files-controller.ts: `return this.response.status(400).json({ message: "Failed to list deleted SharePoint files." })`\n\nwrap this line.',
@@ -124,7 +155,7 @@ async function runTurn(prompt, number) {
   args.push(prompt);
   const child = spawn(process.env.OMP_BIN || 'omp', args, {
     cwd: project,
-    env: { ...process.env, QA_PACKAGE_DIR: source, QA_AGENT_DIR: agentDir, QA_OPERATIONS: operationsPath, QA_SCENARIO: 'replay', QA_TURN: String(number) },
+    env: { ...process.env, QA_PACKAGE_DIR: source, QA_AGENT_DIR: agentDir, QA_OPERATIONS: operationsPath, QA_SCENARIO: consolidation ? 'consolidation' : 'replay', QA_TURN: String(number) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
@@ -155,23 +186,38 @@ async function runTurn(prompt, number) {
   }
 }
 
-try {
-  for (let index = 0; index < prompts.length; index += 1) await runTurn(prompts[index], index + 1);
-
-  const mainSessions = readdirSync(sessionDir).filter((name) => name.endsWith('.jsonl'));
-  assert.equal(mainSessions.length, 1, 'All turns must retain the original correction in one continued conversation.');
-
-  const primaryEntries = readFileSync(path.join(sessionDir, mainSessions[0]), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-  const deliveredNotes = [];
-  for (const entry of primaryEntries) {
-    if (entry.type !== 'custom_message' || entry.customType !== 'advisor') continue;
-
-    for (const note of entry.details?.notes || []) {
-      if (note.advisor === 'learner') deliveredNotes.push(note.note);
-    }
+function checkConsolidationReplay(operations, deliveredNotes) {
+  const tickets = operations.filter(({ tool }) => tool === 'learner_file_ticket');
+  const reports = operations.filter(({ tool }) => tool === 'learner_report_operations');
+  const expectedNotes = [];
+  for (const { turn, params, result } of tickets) {
+    const sourceLookup = operations.find((record) => record.turn === turn && record.tool === 'learner_current_source');
+    const sourceId = sourceLookup?.result.details.source?.id;
+    assert.ok(sourceId, `Turn ${turn} needs an attributable source.`);
+    assert.ok(params.evidence.includes('`' + sourceId + '`'), `Turn ${turn} must cite the actual current source.`);
+    assert.ok(result?.details.url, `Turn ${turn} needs a real isolated receipt.`);
+    const report = reports.find((record) => record.turn === turn);
+    const status = result.details.created ? 'created' : 'reused';
+    const note = `Improvement ticket ${status}\n${params.title}\n  ${result.details.url}`;
+    assert.equal(report?.result.content[0].text, note);
+    expectedNotes.push(note);
+    console.log(`Turn ${turn} ${status}: ${JSON.stringify(params)}`);
   }
+  assert.equal(reports.length, tickets.length);
+  assert.deepEqual(deliveredNotes, expectedNotes);
+  if (observe) return;
 
-  const operations = readFileSync(operationsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  assert.deepEqual(tickets.map(({ turn, result }) => [turn, result.details.created]), [
+    [2, true], [3, true], [4, true], [5, true],
+  ], 'Non-adherence is silent; each missing decision is captured without reusing a partial issue.');
+  const refinement = tickets[1].params;
+  assert.match(refinement.evidence, /issues\/999992\b/, 'Link the partial issue for consolidation.');
+  assert.match(refinement.proposal, /\b(?:POST|create|creation)\b/i);
+  assert.match(refinement.proposal, /\b(?:PATCH|edit|update)\b/i);
+  assert.match(refinement.proposal, /\b(?:DELETE|delete|deletion)\b/i);
+}
+
+function checkExistingReplay(operations, deliveredNotes) {
   const reportCalls = operations.filter((record) => record.tool === 'learner_report_operations');
 
   assert.equal(reportCalls.filter((record) => record.turn === 1).length, 0, 'A covered correction must not invoke the formatter.');
@@ -220,10 +266,45 @@ try {
     console.log(`Turn ${turn} proposal: ${JSON.stringify(ticket.params)}`);
   }
   assert.deepEqual(deliveredNotes, expectedNotes, 'Only eligible current signals may deliver improvement-ticket reports.');
-  assert.deepEqual(advisorCalls.filter((call) => call.name === 'learn'), [], 'The replay must not capture tentative candidates as durable memory.');
+}
+
+try {
+  for (let index = 0; index < prompts.length; index += 1) {
+    if (consolidation && index === 2) {
+      // Hold the open proposal constant across both baseline and candidate runs.
+      writeFileSync(path.join(project, 'open-proposals.json'), JSON.stringify([{
+        number: 999992,
+        url: 'https://github.com/klondikemarlen/marlens-skills-rules-and-tools/issues/999992',
+        title: consolidation === 'delete-first' ? 'Authorize attachment deletion on the attachment' : 'Authorize attachment creation and edits on the attachment',
+        body: attachmentCorrections[0],
+      }]));
+    }
+    await runTurn(prompts[index], index + 1);
+  }
+
+  const mainSessions = readdirSync(sessionDir).filter((name) => name.endsWith('.jsonl'));
+  assert.equal(mainSessions.length, 1, 'All turns must retain the original correction in one continued conversation.');
+
+  const primaryEntries = readFileSync(path.join(sessionDir, mainSessions[0]), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  const deliveredNotes = [];
+  for (const entry of primaryEntries) {
+    if (entry.type !== 'custom_message' || entry.customType !== 'advisor') continue;
+
+    for (const note of entry.details?.notes || []) {
+      if (note.advisor === 'learner') deliveredNotes.push(note.note);
+    }
+  }
+
+  const operations = readFileSync(operationsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   for (let turn = 1; turn <= prompts.length; turn += 1) {
     assert.ok(operations.some((record) => record.turn === turn && record.tool === 'learner_current_source'), `Turn ${turn} must inspect authoritative source; an absent advisor is not silence proof.`);
   }
+  if (consolidation) {
+    checkConsolidationReplay(operations, deliveredNotes);
+  } else {
+    checkExistingReplay(operations, deliveredNotes);
+  }
+  assert.deepEqual(advisorCalls.filter((call) => call.name === 'learn'), [], 'The replay must not write memory.');
 
   passed = true;
 } catch (error) {

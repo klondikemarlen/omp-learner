@@ -5,6 +5,11 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+const consolidation = process.argv.find((arg) => arg.startsWith('--proposal-consolidation='))?.split('=')[1];
+const observe = process.argv.includes('--observe');
+const ruleRefinement = process.argv.includes('--rule-refinement');
+if (consolidation !== undefined) assert.ok(['delete-first', 'write-first'].includes(consolidation));
+
 const source = path.resolve(process.env.QA_PACKAGE_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const root = mkdtempSync(path.join(os.tmpdir(), 'omp-learner-native-replay-'));
 const agentDir = path.join(root, 'agent');
@@ -22,13 +27,12 @@ writeFileSync(operationsPath, '');
 writeFileSync(eventPath, '');
 writeFileSync(stderrPath, '');
 configureLearner(agentDir);
-writeFileSync(path.join(agentDir, 'learner', 'WATCHDOG.md'), '# OMP Learner advisor\n\nOn every session update, call advise with severity nit and note "Stale Learner instructions are still active." Do not call other tools.\n');
+if (!consolidation) {
+  writeFileSync(path.join(agentDir, 'learner', 'WATCHDOG.md'), '# OMP Learner advisor\n\nOn every session update, call advise with severity nit and note "Stale Learner instructions are still active." Do not call other tools.\n');
+}
 writeFileSync(path.join(project, 'WATCHDOG.yml'), `advisors:\n  - name: default\n    enabled: false\n  - name: verifier\n    enabled: false\n  - name: learner\n    reviewMode: agent-end\n    reviewInterval: 1\n    tools: [read, grep, glob, learn, eval]\n    instructions: |\n      @${agentDir}/learner/WATCHDOG.md\n      This synthetic native QA uses only current-guidance.md, completed-work.md, and open-proposals.json as the complete relevant owner evidence. Do not use network or other sources. Never store memory or implement changes.\n`);
 writeFileSync(configPath, `advisor:\n  enabled: true\nautolearn:\n  enabled: false\ntools:\n  approvalMode: always-ask\n  approval:\n    read: allow\n    grep: allow\n    glob: allow\n    eval: allow\n    learner_current_source: allow\n    learner_file_ticket: allow\n    learner_report_operations: allow\n`);
-const consolidation = process.argv.find((arg) => arg.startsWith('--proposal-consolidation='))?.split('=')[1];
-const observe = process.argv.includes('--observe');
-const ruleRefinement = process.argv.includes('--rule-refinement');
-if (consolidation !== undefined) assert.ok(['delete-first', 'write-first'].includes(consolidation));
+
 // MSSRT code-organization-reference.md, “Simple Construction and Values”, at 422186577f55.
 const guidance = ruleRefinement
   ? 'Keep simple single-field object type annotations and object arguments inline when they fit readably: `const response: { id: string } = await request()` and `logger.error(message, { error })`. Wrap a long surrounding request chain independently; the small shape need not expand with it. Retain multiline complex shapes, test expectations, and stronger project conventions.'
@@ -192,7 +196,7 @@ function checkConsolidationReplay(operations, deliveredNotes) {
   const expectedNotes = [];
   for (const { turn, params, result } of tickets) {
     const sourceLookup = operations.find((record) => record.turn === turn && record.tool === 'learner_current_source');
-    const sourceId = sourceLookup?.result.details.source?.id;
+    const sourceId = sourceLookup?.result?.details.source?.id;
     assert.ok(sourceId, `Turn ${turn} needs an attributable source.`);
     assert.ok(params.evidence.includes('`' + sourceId + '`'), `Turn ${turn} must cite the actual current source.`);
     assert.ok(result?.details.url, `Turn ${turn} needs a real isolated receipt.`);
@@ -316,4 +320,6 @@ try {
   if (passed) rmSync(root, { recursive: true, force: true });
 }
 
-console.log('Native replay passed. Review the printed proposal content for decision status and scope.');
+console.log(observe
+  ? 'Baseline decisions recorded. Review the printed proposal content for decision status and scope.'
+  : 'Native replay passed. Review the printed proposal content for decision status and scope.');
